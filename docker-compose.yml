@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nuhmercado-postgres
+    restart: unless-stopped
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${DB_NAME:-nuhmercado}
+      POSTGRES_USER: ${DB_USER:-nuhmercado}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-nuhmercado}
+    volumes:
+      - nuhmercado_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-nuhmercado} -d ${DB_NAME:-nuhmercado}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  nuhmercado_pgdata:

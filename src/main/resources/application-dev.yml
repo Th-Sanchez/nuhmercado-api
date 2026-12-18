@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:nuhmercado}
+    username: ${DB_USER:nuhmercado}
+    password: ${DB_PASSWORD:nuhmercado}
+    driver-class-name: org.postgresql.Driver
+
+management:
+  endpoint:
+    health:
+      show-details: always
