@@ -31,6 +31,14 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
 - OpenAPI JSON: `http://localhost:8080/v3/api-docs`
 
+### Autenticação e Perfil (JWT)
+
+- `POST /api/v1/auth/register` — Cadastra usuário e retorna `accessToken` e `refreshToken`.
+- `POST /api/v1/auth/login` — Autentica usuário com e-mail e senha.
+- `POST /api/v1/auth/refresh` — Renova os tokens usando um `refreshToken` válido.
+- `GET /api/v1/users/me` — Consulta perfil e preferências *(requer Bearer access token)*.
+- `PATCH /api/v1/users/me` — Atualiza nome e preferências padrão *(requer Bearer access token)*.
+
 ## Testes
 
 ```powershell

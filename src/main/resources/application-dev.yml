@@ -9,3 +9,9 @@ management:
   endpoint:
     health:
       show-details: always
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:dev-only-nuhmercado-jwt-secret-key-change-in-production-32bytes}
+    access-token-expiration-seconds: ${JWT_ACCESS_EXPIRATION_SECONDS:900}
+    refresh-token-expiration-seconds: ${JWT_REFRESH_EXPIRATION_SECONDS:2592000}

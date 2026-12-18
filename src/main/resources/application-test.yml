@@ -9,3 +9,9 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+
+app:
+  jwt:
+    secret: test-only-nuhmercado-jwt-secret-key-at-least-32-bytes-long
+    access-token-expiration-seconds: 900
+    refresh-token-expiration-seconds: 2592000
