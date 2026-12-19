@@ -71,6 +71,14 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request.getRequestURI(), List.of());
     }
 
+    @ExceptionHandler(ReceiptExtractionFailedException.class)
+    public ResponseEntity<ApiErrorResponse> handleReceiptExtractionFailed(
+            ReceiptExtractionFailedException ex,
+            HttpServletRequest request
+    ) {
+        return buildResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request.getRequestURI(), List.of());
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiErrorResponse> handleUnreadableBody(
             HttpMessageNotReadableException ex,

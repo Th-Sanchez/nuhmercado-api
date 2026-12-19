@@ -3,6 +3,10 @@ spring:
     name: nuhmercado-api
   profiles:
     default: dev
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
   jpa:
     open-in-view: false
     hibernate:
@@ -29,3 +33,10 @@ app:
     secret: ${JWT_SECRET:dev-only-nuhmercado-jwt-secret-key-change-in-production-32bytes}
     access-token-expiration-seconds: ${JWT_ACCESS_EXPIRATION_SECONDS:900}
     refresh-token-expiration-seconds: ${JWT_REFRESH_EXPIRATION_SECONDS:2592000}
+  vision:
+    provider: ${VISION_PROVIDER:stub}
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-2.5-flash}
+      base-url: https://generativelanguage.googleapis.com
+      timeout-seconds: 30
