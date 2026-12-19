@@ -39,6 +39,22 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 - `GET /api/v1/users/me` — Consulta perfil e preferências *(requer Bearer access token)*.
 - `PATCH /api/v1/users/me` — Atualiza nome e preferências padrão *(requer Bearer access token)*.
 
+### Mercados (`stores`)
+
+- `GET /api/v1/stores?q=&city=&activeOnly=true` — Lista ou busca mercados (seed inicial com 8 mercados de São Caetano do Sul).
+- `GET /api/v1/stores/{id}` — Detalhes de um mercado.
+- `POST /api/v1/stores` — Cadastra um novo mercado (CNPJ normalizado e único quando informado).
+- `PATCH /api/v1/stores/{id}` — Atualiza dados de um mercado.
+
+### Catálogo em 2 Níveis (`catalog`)
+
+- `GET /api/v1/catalog/products?q=&category=&limit=20` — Busca fuzzy (`pg_trgm`) de produtos canônicos.
+- `GET /api/v1/catalog/products/{id}` — Detalhes do produto canônico com variantes e marcas disponíveis.
+- `POST /api/v1/catalog/products` — Cria produto canônico.
+- `GET /api/v1/catalog/products/{id}/variants` — Lista variantes de um produto canônico.
+- `POST /api/v1/catalog/products/{id}/variants` — Cria variante com conversão automática para `base_quantity` e validação de EAN.
+- `GET /api/v1/catalog/variants?q=&canonicalProductId=&ean=&limit=20` — Busca fuzzy de variantes.
+
 ## Testes
 
 ```powershell
