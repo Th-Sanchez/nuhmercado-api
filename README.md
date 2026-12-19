@@ -66,6 +66,15 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 - `PATCH /api/v1/shopping-lists/{listId}/items/{itemId}` — Atualiza quantidade, preferência ou status (`PENDING`/`BOUGHT`).
 - `DELETE /api/v1/shopping-lists/{listId}/items/{itemId}` — Remove item da lista.
 
+### Notinhas Fiscais e Baixa Automática (`receipts`)
+
+- `POST /api/v1/receipts/scan` (`multipart/form-data`) — Envia foto da notinha (+ `qrCodeRaw`/`accessKey`/`storeId` opcionais), deduplica por chave fiscal, extrai itens via IA Vision e pré-associa via `store_item_aliases`.
+- `GET /api/v1/receipts/{receiptId}` — Detalhes da notinha do usuário autenticado.
+- `POST /api/v1/receipts/{receiptId}/confirm` — Confirma itens revisados, grava `price_observations`, aprende aliases verificados e dá baixa automática na lista ativa.
+- `POST /api/v1/receipts/{receiptId}/undo-list-check` — Desfaz a baixa automática de itens específicos.
+
+> **Configuração de IA Vision:** por padrão `VISION_PROVIDER=stub` (modo local determinístico sem chave externa). Para leitura real de fotos, defina `VISION_PROVIDER=gemini` e `GEMINI_API_KEY=<sua-chave>`.
+
 ## Testes
 
 ```powershell
