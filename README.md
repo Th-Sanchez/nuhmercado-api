@@ -79,6 +79,26 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 
 > **Configuração de IA Vision:** por padrão `VISION_PROVIDER=stub` (modo local determinístico sem chave externa). Para leitura real de fotos, defina `VISION_PROVIDER=gemini` e `GEMINI_API_KEY=<sua-chave>`.
 
+## Staging, Docker e Deploy (Render)
+
+### Simular staging localmente com Docker
+
+```powershell
+docker compose -f docker-compose.staging.yml up -d --build
+powershell -ExecutionPolicy Bypass -File .\scripts\e2e-mvp-smoke.ps1 -BaseUrl http://localhost:8080
+docker compose -f docker-compose.staging.yml down -v
+```
+
+### Deploy no Render (Blueprint)
+
+O arquivo `render.yaml` provisiona um **PostgreSQL 16** gerenciado e o **Web Service Docker** (`SPRING_PROFILES_ACTIVE=prod`) com healthcheck em `/actuator/health` e `JWT_SECRET` gerado automaticamente.
+
+Variáveis obrigatórias no perfil `prod` (`application-prod.yml`):
+- `DB_URL` ou (`DB_HOST`, `DB_PORT`, `DB_NAME`), `DB_USER`, `DB_PASSWORD`
+- `JWT_SECRET` (mínimo 32 bytes aleatórios — sem fallback inseguro)
+- `VISION_PROVIDER=gemini` e `GEMINI_API_KEY` (para leitura real de notinhas)
+- `CORS_ALLOWED_ORIGINS` (padrão `*`), `SPRINGDOC_ENABLED` (padrão `false`)
+
 ## Testes
 
 ```powershell

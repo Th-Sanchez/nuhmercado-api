@@ -1,0 +1,153 @@
+﻿param(
+    [string]$BaseUrl = "http://localhost:8080"
+)
+
+$ErrorActionPreference = "Stop"
+$BaseUrl = $BaseUrl.TrimEnd('/')
+
+function Assert-Condition {
+    param([bool]$Condition, [string]$Message)
+    if (-not $Condition) {
+        throw "FALHA E2E: $Message"
+    }
+}
+
+Write-Host "==> NuhMercado E2E MVP Smoke Test ($BaseUrl)" -ForegroundColor Cyan
+
+# 1. Healthchecks
+$apiHealth = Invoke-RestMethod -Uri "$BaseUrl/api/v1/health" -Method Get
+Assert-Condition ($apiHealth.status -eq "UP") "GET /api/v1/health não retornou UP"
+$actuatorHealth = Invoke-RestMethod -Uri "$BaseUrl/actuator/health" -Method Get
+Assert-Condition ($actuatorHealth.status -eq "UP") "GET /actuator/health não retornou UP"
+Write-Host "[OK] Healthchecks (API + Actuator) UP" -ForegroundColor Green
+
+# 2. Registro de usuário efêmero
+$unique = [Guid]::NewGuid().ToString("N").Substring(0, 10)
+$email = "smoke.$unique@nuhmercado.local"
+$registerBody = @{
+    name     = "Smoke Test Fam"
+    email    = $email
+    password = "SmokePassword123!"
+} | ConvertTo-Json
+$auth = Invoke-RestMethod -Uri "$BaseUrl/api/v1/auth/register" -Method Post -ContentType "application/json; charset=utf-8" -Body $registerBody
+$token = $auth.accessToken
+Assert-Condition (-not [string]::IsNullOrWhiteSpace($token)) "accessToken vazio no registro"
+$headers = @{ Authorization = "Bearer $token" }
+Write-Host "[OK] Usuário cadastrado ($email)" -ForegroundColor Green
+
+# 3. Mercados de São Caetano do Sul (seed)
+$stores = Invoke-RestMethod -Uri "$BaseUrl/api/v1/stores" -Method Get -Headers $headers
+Assert-Condition ($stores.Count -ge 1) "Nenhum mercado encontrado no seed"
+$store = $stores[0]
+Write-Host "[OK] Mercados carregados ($($stores.Count)). Selecionado: $($store.name)" -ForegroundColor Green
+
+# 4. Catálogo (arroz e café)
+$riceVariants = Invoke-RestMethod -Uri "$BaseUrl/api/v1/catalog/variants?q=Camil" -Method Get -Headers $headers
+$coffeeVariants = Invoke-RestMethod -Uri "$BaseUrl/api/v1/catalog/variants?q=Pilao" -Method Get -Headers $headers
+Assert-Condition ($riceVariants.Count -ge 1) "Variante Camil não encontrada"
+Assert-Condition ($coffeeVariants.Count -ge 1) "Variante Pilão não encontrada"
+$rice = $riceVariants[0]
+$coffee = $coffeeVariants[0]
+Write-Host "[OK] Catálogo verificado ($($rice.variantName), $($coffee.variantName))" -ForegroundColor Green
+
+# 5. Criação da lista e inclusão de itens
+$listBody = @{ name = "Lista Smoke $unique" } | ConvertTo-Json
+$list = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $listBody
+
+$item1Body = @{
+    canonicalProductId = $rice.canonicalProductId
+    desiredQuantity    = 5
+    desiredUnit        = "kg"
+    preferenceMode     = "SPECIFIC_VARIANT"
+    preferredVariantId = $rice.id
+} | ConvertTo-Json
+$null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists/$($list.id)/items" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $item1Body
+
+$item2Body = @{
+    canonicalProductId = $coffee.canonicalProductId
+    desiredQuantity    = 500
+    desiredUnit        = "g"
+    preferenceMode     = "CHEAPEST"
+} | ConvertTo-Json
+$null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists/$($list.id)/items" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $item2Body
+Write-Host "[OK] Lista criada com 2 itens ($($list.id))" -ForegroundColor Green
+
+# 6. Upload de notinha via curl.exe com PNG 1x1 temporário (modo stub)
+$tmpPng = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "nuhmercado-smoke-$unique.png")
+$pngBytes = [Convert]::FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+[System.IO.File]::WriteAllBytes($tmpPng, $pngBytes)
+
+try {
+    $accessKey = "352612" + (Get-Random -Minimum 10000000 -Maximum 99999999).ToString() + "65001000000001100000000" + (Get-Random -Minimum 1000000 -Maximum 9999999).ToString()
+    if ($accessKey.Length -gt 44) { $accessKey = $accessKey.Substring(0, 44) }
+    $scanRaw = & curl.exe -sS -w "`n%{http_code}" `
+        -X POST "$BaseUrl/api/v1/receipts/scan" `
+        -H "Authorization: Bearer $token" `
+        -F "image=@$tmpPng;type=image/png" `
+        -F "accessKey=$accessKey" `
+        -F "storeId=$($store.id)"
+    $lines = $scanRaw -split "`n"
+    $httpCode = $lines[-1].Trim()
+    $scanJson = ($lines[0..($lines.Length - 2)] -join "`n")
+    Assert-Condition ($httpCode -eq "201") "POST /api/v1/receipts/scan retornou HTTP $httpCode : $scanJson"
+    $scanned = $scanJson | ConvertFrom-Json
+    Write-Host "[OK] Notinha escaneada ($($scanned.id), $($scanned.items.Count) itens)" -ForegroundColor Green
+
+    # 7. Confirmação com baixa automática
+    $confirmBody = @{
+        storeId        = $store.id
+        purchasedAt    = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+        totalAmount    = 54.90
+        shoppingListId = $list.id
+        autoCheckList  = $true
+        items          = @(
+            @{
+                rawCode          = "001"
+                rawDescription   = "ARR BCO CAMIL T1 5KG"
+                quantity         = 1
+                unit             = "UN"
+                unitPrice        = 29.90
+                discount         = 0
+                totalPrice       = 29.90
+                productVariantId = $rice.id
+            },
+            @{
+                rawCode          = "002"
+                rawDescription   = "CAFE PILAO TRAD 500G"
+                quantity         = 1
+                unit             = "UN"
+                unitPrice        = 25.00
+                discount         = 0
+                totalPrice       = 25.00
+                productVariantId = $coffee.id
+            }
+        )
+    } | ConvertTo-Json -Depth 5
+
+    $confirmed = Invoke-RestMethod -Uri "$BaseUrl/api/v1/receipts/$($scanned.id)/confirm" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $confirmBody
+    Assert-Condition ($confirmed.receipt.status -eq "CONFIRMED") "Status da notinha não ficou CONFIRMED"
+    Assert-Condition ($confirmed.autoCheckedItems.Count -eq 2) "Esperados 2 itens baixados automaticamente, obtido $($confirmed.autoCheckedItems.Count)"
+    Write-Host "[OK] Notinha confirmada com baixa automática ($($confirmed.autoCheckedItems.Count) itens, $($confirmed.priceObservationsCreated) preços)" -ForegroundColor Green
+
+    # 8. Conferir lista com itens BOUGHT
+    $listDetail = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists/$($list.id)" -Method Get -Headers $headers
+    $boughtCount = ($listDetail.items | Where-Object { $_.status -eq "BOUGHT" }).Count
+    Assert-Condition ($boughtCount -eq 2) "Esperados 2 itens BOUGHT na lista, obtido $boughtCount"
+    Write-Host "[OK] Lista atualizada ($boughtCount/2 itens marcados como BOUGHT)" -ForegroundColor Green
+
+    # 9. Resumo mensal e variações
+    $now = Get-Date
+    $summary = Invoke-RestMethod -Uri "$BaseUrl/api/v1/receipts/summary/monthly?year=$($now.Year)&month=$($now.Month)" -Method Get -Headers $headers
+    Assert-Condition ($summary.receiptCount -ge 1) "Resumo mensal não retornou a compra confirmada"
+    $variations = Invoke-RestMethod -Uri "$BaseUrl/api/v1/receipts/price-variations?limit=10" -Method Get -Headers $headers
+    Assert-Condition ($variations.Count -ge 2) "Variações de preço não retornaram os 2 produtos"
+    Write-Host "[OK] Histórico validado (total R$ $($summary.totalSpent), $($summary.receiptCount) compra(s), $($variations.Count) variações)" -ForegroundColor Green
+
+    Write-Host ""
+    Write-Host "SUCESSO: Fluxo E2E do MVP validado ponta a ponta!" -ForegroundColor Green
+}
+finally {
+    if (Test-Path $tmpPng) {
+        Remove-Item $tmpPng -Force -ErrorAction SilentlyContinue
+    }
+}

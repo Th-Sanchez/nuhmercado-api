@@ -1,0 +1,53 @@
+databases:
+  - name: nuhmercado-db
+    databaseName: nuhmercado
+    user: nuhmercado
+    postgresMajorVersion: "16"
+    plan: free
+    region: ohio
+
+services:
+  - type: web
+    name: nuhmercado-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: ohio
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: PORT
+        value: "8080"
+      - key: SPRINGDOC_ENABLED
+        value: "true"
+      - key: CORS_ALLOWED_ORIGINS
+        value: "*"
+      - key: DB_HOST
+        fromDatabase:
+          name: nuhmercado-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: nuhmercado-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: nuhmercado-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: nuhmercado-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: nuhmercado-db
+          property: password
+      - key: JWT_SECRET
+        generateValue: true
+      - key: VISION_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash

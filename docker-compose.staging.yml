@@ -1,0 +1,47 @@
+name: nuhmercado-staging
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-nuhmercado}
+      POSTGRES_USER: ${DB_USER:-nuhmercado}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-staging-local-password-change-me}
+    volumes:
+      - nuhmercado_staging_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-nuhmercado} -d ${DB_NAME:-nuhmercado}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      PORT: 8080
+      SPRING_PROFILES_ACTIVE: prod
+      SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-true}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-nuhmercado}
+      DB_USER: ${DB_USER:-nuhmercado}
+      DB_PASSWORD: ${DB_PASSWORD:-staging-local-password-change-me}
+      JWT_SECRET: ${JWT_SECRET:-staging-only-jwt-secret-with-at-least-32-random-bytes}
+      JWT_ACCESS_EXPIRATION_SECONDS: ${JWT_ACCESS_EXPIRATION_SECONDS:-900}
+      JWT_REFRESH_EXPIRATION_SECONDS: ${JWT_REFRESH_EXPIRATION_SECONDS:-2592000}
+      VISION_PROVIDER: ${VISION_PROVIDER:-stub}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+
+volumes:
+  nuhmercado_staging_pgdata:
