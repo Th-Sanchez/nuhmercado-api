@@ -40,3 +40,8 @@ app:
       model: ${GEMINI_MODEL:gemini-2.5-flash}
       base-url: https://generativelanguage.googleapis.com
       timeout-seconds: 30
+  catalog:
+    open-food-facts:
+      enabled: ${OPEN_FOOD_FACTS_ENABLED:true}
+      base-url: ${OPEN_FOOD_FACTS_BASE_URL:https://world.openfoodfacts.org}
+      timeout-seconds: ${OPEN_FOOD_FACTS_TIMEOUT_SECONDS:3}

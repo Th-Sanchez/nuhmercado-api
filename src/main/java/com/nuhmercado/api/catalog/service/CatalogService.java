@@ -6,14 +6,19 @@ import com.nuhmercado.api.catalog.dto.CanonicalProductDetailResponse;
 import com.nuhmercado.api.catalog.dto.CanonicalProductResponse;
 import com.nuhmercado.api.catalog.dto.CreateCanonicalProductRequest;
 import com.nuhmercado.api.catalog.dto.CreateProductVariantRequest;
+import com.nuhmercado.api.catalog.dto.EanLookupResponse;
+import com.nuhmercado.api.catalog.dto.ExternalProductSuggestionResponse;
 import com.nuhmercado.api.catalog.dto.ProductVariantResponse;
+import com.nuhmercado.api.catalog.external.ExternalEanLookupClient;
 import com.nuhmercado.api.catalog.repository.CanonicalProductRepository;
 import com.nuhmercado.api.catalog.repository.ProductVariantRepository;
 import com.nuhmercado.api.shared.error.ConflictException;
 import com.nuhmercado.api.shared.error.ResourceNotFoundException;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,15 +30,27 @@ public class CatalogService {
     private final CanonicalProductRepository canonicalProductRepository;
     private final ProductVariantRepository productVariantRepository;
     private final UnitConversionService unitConversionService;
+    private final ExternalEanLookupClient externalEanLookupClient;
+
+    @Autowired
+    public CatalogService(
+            CanonicalProductRepository canonicalProductRepository,
+            ProductVariantRepository productVariantRepository,
+            UnitConversionService unitConversionService,
+            ExternalEanLookupClient externalEanLookupClient
+    ) {
+        this.canonicalProductRepository = canonicalProductRepository;
+        this.productVariantRepository = productVariantRepository;
+        this.unitConversionService = unitConversionService;
+        this.externalEanLookupClient = externalEanLookupClient;
+    }
 
     public CatalogService(
             CanonicalProductRepository canonicalProductRepository,
             ProductVariantRepository productVariantRepository,
             UnitConversionService unitConversionService
     ) {
-        this.canonicalProductRepository = canonicalProductRepository;
-        this.productVariantRepository = productVariantRepository;
-        this.unitConversionService = unitConversionService;
+        this(canonicalProductRepository, productVariantRepository, unitConversionService, ean -> Optional.empty());
     }
 
     @Transactional(readOnly = true)
@@ -103,6 +120,31 @@ public class CatalogService {
                 .stream()
                 .map(ProductVariantResponse::from)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public EanLookupResponse lookupByEan(String rawEan) {
+        String normalizedEan = normalizeAndValidateEan(rawEan);
+        if (normalizedEan == null) {
+            throw new IllegalArgumentException("Código EAN deve conter entre 8 e 14 dígitos numéricos.");
+        }
+
+        Optional<ProductVariant> existing = productVariantRepository.findWithCanonicalProductByEan(normalizedEan);
+        if (existing.isPresent()) {
+            ProductVariant variant = existing.get();
+            return new EanLookupResponse(
+                    normalizedEan,
+                    true,
+                    ProductVariantResponse.from(variant),
+                    variant.getCanonicalProduct().getName(),
+                    null
+            );
+        }
+
+        ExternalProductSuggestionResponse suggestion = externalEanLookupClient
+                .lookupByEan(normalizedEan)
+                .orElse(null);
+        return new EanLookupResponse(normalizedEan, false, null, null, suggestion);
     }
 
     @Transactional

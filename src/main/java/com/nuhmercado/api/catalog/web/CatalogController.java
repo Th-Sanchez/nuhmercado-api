@@ -3,7 +3,9 @@ package com.nuhmercado.api.catalog.web;
 import com.nuhmercado.api.catalog.dto.CanonicalProductDetailResponse;
 import com.nuhmercado.api.catalog.dto.CanonicalProductResponse;
 import com.nuhmercado.api.catalog.dto.CreateCanonicalProductRequest;
+import com.nuhmercado.api.catalog.dto.CreateCatalogVariantRequest;
 import com.nuhmercado.api.catalog.dto.CreateProductVariantRequest;
+import com.nuhmercado.api.catalog.dto.EanLookupResponse;
 import com.nuhmercado.api.catalog.dto.ProductVariantResponse;
 import com.nuhmercado.api.catalog.service.CatalogService;
 import com.nuhmercado.api.shared.config.OpenApiConfig;
@@ -83,5 +85,27 @@ public class CatalogController {
             @RequestParam(defaultValue = "20") int limit
     ) {
         return ResponseEntity.ok(catalogService.searchVariants(q, canonicalProductId, ean, limit));
+    }
+
+    @GetMapping("/variants/by-ean/{ean}")
+    @Operation(summary = "Consulta variante por código EAN com fallback opcional para Open Food Facts")
+    public ResponseEntity<EanLookupResponse> lookupVariantByEan(@PathVariable String ean) {
+        return ResponseEntity.ok(catalogService.lookupByEan(ean));
+    }
+
+    @PostMapping("/variants")
+    @Operation(summary = "Cadastra uma nova variante vinculada a um produto canônico (inclui código EAN)")
+    public ResponseEntity<ProductVariantResponse> createVariantDirect(
+            @Valid @RequestBody CreateCatalogVariantRequest request
+    ) {
+        CreateProductVariantRequest mapped = new CreateProductVariantRequest(
+                request.brand(),
+                request.variantName(),
+                request.packageQuantity(),
+                request.packageUnit(),
+                request.ean()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(catalogService.createVariant(request.canonicalProductId(), mapped));
     }
 }

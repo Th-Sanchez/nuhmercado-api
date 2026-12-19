@@ -1,0 +1,4 @@
+app:
+  catalog:
+    open-food-facts:
+      enabled: false

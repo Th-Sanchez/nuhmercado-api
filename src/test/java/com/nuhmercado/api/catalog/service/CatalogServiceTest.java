@@ -3,6 +3,7 @@ package com.nuhmercado.api.catalog.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.nuhmercado.api.catalog.domain.BaseUnit;
@@ -10,7 +11,10 @@ import com.nuhmercado.api.catalog.domain.CanonicalProduct;
 import com.nuhmercado.api.catalog.domain.ProductVariant;
 import com.nuhmercado.api.catalog.dto.CreateCanonicalProductRequest;
 import com.nuhmercado.api.catalog.dto.CreateProductVariantRequest;
+import com.nuhmercado.api.catalog.dto.EanLookupResponse;
+import com.nuhmercado.api.catalog.dto.ExternalProductSuggestionResponse;
 import com.nuhmercado.api.catalog.dto.ProductVariantResponse;
+import com.nuhmercado.api.catalog.external.ExternalEanLookupClient;
 import com.nuhmercado.api.catalog.repository.CanonicalProductRepository;
 import com.nuhmercado.api.catalog.repository.ProductVariantRepository;
 import com.nuhmercado.api.shared.error.ConflictException;
@@ -33,6 +37,9 @@ class CatalogServiceTest {
     @Mock
     private ProductVariantRepository productVariantRepository;
 
+    @Mock
+    private ExternalEanLookupClient externalEanLookupClient;
+
     private CatalogService catalogService;
 
     @BeforeEach
@@ -40,7 +47,8 @@ class CatalogServiceTest {
         catalogService = new CatalogService(
                 canonicalProductRepository,
                 productVariantRepository,
-                new UnitConversionService()
+                new UnitConversionService(),
+                externalEanLookupClient
         );
     }
 
@@ -122,5 +130,69 @@ class CatalogServiceTest {
                         "123"
                 )
         )).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void shouldReturnLocalVariantByEanWithoutCallingExternalLookup() {
+        CanonicalProduct product = new CanonicalProduct("Café Torrado e Moído", "Mercearia", BaseUnit.KG);
+        ReflectionTestUtils.setField(product, "id", UUID.randomUUID());
+        ProductVariant variant = new ProductVariant(
+                product, "Pilão", "Café Pilão 500g", new BigDecimal("500"), "g", new BigDecimal("0.5000"), "7896005800010"
+        );
+        ReflectionTestUtils.setField(variant, "id", UUID.randomUUID());
+
+        when(productVariantRepository.findWithCanonicalProductByEan("7896005800010"))
+                .thenReturn(Optional.of(variant));
+
+        EanLookupResponse response = catalogService.lookupByEan("789.6005.8000-10");
+
+        assertThat(response.foundLocally()).isTrue();
+        assertThat(response.ean()).isEqualTo("7896005800010");
+        assertThat(response.variant().brand()).isEqualTo("Pilão");
+        assertThat(response.canonicalProductName()).isEqualTo("Café Torrado e Moído");
+        assertThat(response.externalSuggestion()).isNull();
+        verifyNoInteractions(externalEanLookupClient);
+    }
+
+    @Test
+    void shouldFallbackToExternalSuggestionWhenEanNotFoundLocally() {
+        when(productVariantRepository.findWithCanonicalProductByEan("7891000100103"))
+                .thenReturn(Optional.empty());
+        when(externalEanLookupClient.lookupByEan("7891000100103"))
+                .thenReturn(Optional.of(new ExternalProductSuggestionResponse(
+                        "OPEN_FOOD_FACTS",
+                        "Leite Condensado Moça 395g",
+                        "Nestlé",
+                        new BigDecimal("395"),
+                        "g",
+                        "Mercearia"
+                )));
+
+        EanLookupResponse response = catalogService.lookupByEan("7891000100103");
+
+        assertThat(response.foundLocally()).isFalse();
+        assertThat(response.variant()).isNull();
+        assertThat(response.externalSuggestion()).isNotNull();
+        assertThat(response.externalSuggestion().brand()).isEqualTo("Nestlé");
+        assertThat(response.externalSuggestion().packageQuantity()).isEqualByComparingTo("395");
+    }
+
+    @Test
+    void shouldReturnEmptySuggestionWhenExternalLookupUnavailable() {
+        when(productVariantRepository.findWithCanonicalProductByEan("7891234567895"))
+                .thenReturn(Optional.empty());
+        when(externalEanLookupClient.lookupByEan("7891234567895"))
+                .thenReturn(Optional.empty());
+
+        EanLookupResponse response = catalogService.lookupByEan("7891234567895");
+
+        assertThat(response.foundLocally()).isFalse();
+        assertThat(response.externalSuggestion()).isNull();
+    }
+
+    @Test
+    void shouldRejectInvalidEanInLookup() {
+        assertThatThrownBy(() -> catalogService.lookupByEan("abc"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

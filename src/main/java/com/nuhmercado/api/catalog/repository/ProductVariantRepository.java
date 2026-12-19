@@ -14,6 +14,9 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
     Optional<ProductVariant> findByEan(String ean);
 
+    @Query("SELECT v FROM ProductVariant v JOIN FETCH v.canonicalProduct WHERE v.ean = :ean")
+    Optional<ProductVariant> findWithCanonicalProductByEan(@Param("ean") String ean);
+
     List<ProductVariant> findAllByCanonicalProductIdOrderByBrandAscVariantNameAsc(UUID canonicalProductId);
 
     @Query(value = """
