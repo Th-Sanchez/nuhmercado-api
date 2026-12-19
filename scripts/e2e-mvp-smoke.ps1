@@ -143,8 +143,87 @@ try {
     Assert-Condition ($variations.Count -ge 2) "Variações de preço não retornaram os 2 produtos"
     Write-Host "[OK] Histórico validado (total R$ $($summary.totalSpent), $($summary.receiptCount) compra(s), $($variations.Count) variações)" -ForegroundColor Green
 
+    # 10. Fase 2 — Usuário A registra preço manual em um segundo mercado
+    $store2 = if ($stores.Count -ge 2) { $stores[1] } else { $stores[0] }
+    $manualRiceBody = @{
+        storeId          = $store2.id
+        productVariantId = $rice.id
+        price            = 26.50
+        promo            = $true
+    } | ConvertTo-Json
+    $manualRice = Invoke-RestMethod -Uri "$BaseUrl/api/v1/pricing/observations/manual" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $manualRiceBody
+    Assert-Condition ($manualRice.freshness -eq "HIGH") "Oferta manual de arroz deveria ter freshness HIGH, obtido $($manualRice.freshness)"
+
+    $manualCoffeeBody = @{
+        storeId          = $store2.id
+        productVariantId = $coffee.id
+        price            = 23.90
+        promo            = $false
+    } | ConvertTo-Json
+    $manualCoffee = Invoke-RestMethod -Uri "$BaseUrl/api/v1/pricing/observations/manual" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $manualCoffeeBody
+    Assert-Condition ($manualCoffee.freshness -eq "HIGH") "Oferta manual de café deveria ter freshness HIGH, obtido $($manualCoffee.freshness)"
+    Write-Host "[OK] Fase 2: Preços manuais registrados em $($store2.name) (freshness HIGH)" -ForegroundColor Green
+
+    # 11. Fase 2 — Usuário B configura SCS e consulta ofertas anônimas + distância
+    $emailB = "smoke.b.$unique@nuhmercado.local"
+    $registerBBody = @{
+        name     = "Smoke Test Vizinho"
+        email    = $emailB
+        password = "SmokePassword123!"
+    } | ConvertTo-Json
+    $authB = Invoke-RestMethod -Uri "$BaseUrl/api/v1/auth/register" -Method Post -ContentType "application/json; charset=utf-8" -Body $registerBBody
+    $headersB = @{ Authorization = "Bearer $($authB.accessToken)" }
+
+    $profileBBody = @{
+        defaultLatitude  = -23.6229
+        defaultLongitude = -46.5548
+        maxRadiusKm      = 10.0
+        costPerKm        = 1.50
+    } | ConvertTo-Json
+    $profileB = Invoke-RestMethod -Uri "$BaseUrl/api/v1/users/me" -Method Patch -Headers $headersB -ContentType "application/json; charset=utf-8" -Body $profileBBody
+    Assert-Condition ($null -ne $profileB.defaultLatitude -and $null -ne $profileB.defaultLongitude) "Perfil do Usuário B não salvou coordenadas padrão"
+
+    $nearbyStores = Invoke-RestMethod -Uri "$BaseUrl/api/v1/stores?lat=-23.6229&lng=-46.5548&radiusKm=10" -Method Get -Headers $headersB
+    Assert-Condition ($nearbyStores.Count -ge 1) "GET /api/v1/stores com lat/lng não retornou mercados"
+    Assert-Condition ($null -ne $nearbyStores[0].distanceKm) "distanceKm veio nulo em GET /api/v1/stores com lat/lng"
+
+    $offers = Invoke-RestMethod -Uri "$BaseUrl/api/v1/pricing/products/$($rice.canonicalProductId)/offers" -Method Get -Headers $headersB
+    Assert-Condition ($offers.offersCount -ge 1) "Usuário B não recebeu ofertas comunitárias de arroz"
+    $firstOfferProps = $offers.offers[0].PSObject.Properties.Name
+    Assert-Condition (-not ($firstOfferProps -contains "userId") -and -not ($firstOfferProps -contains "receiptId")) "Oferta comunitária expôs dados privados (userId/receiptId)"
+    Write-Host "[OK] Fase 2: Usuário B consultou $($offers.offersCount) oferta(s) anônima(s) e distância ($($nearbyStores[0].distanceKm) km)" -ForegroundColor Green
+
+    # 12. Fase 2 — Usuário B cria lista e executa otimização /optimize
+    $listBBody = @{ name = "Lista Otimizar $unique" } | ConvertTo-Json
+    $listB = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists" -Method Post -Headers $headersB -ContentType "application/json; charset=utf-8" -Body $listBBody
+
+    $itemB1Body = @{
+        canonicalProductId = $rice.canonicalProductId
+        desiredQuantity    = 5
+        desiredUnit        = "kg"
+        preferenceMode     = "SPECIFIC_VARIANT"
+        preferredVariantId = $rice.id
+    } | ConvertTo-Json
+    $null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists/$($listB.id)/items" -Method Post -Headers $headersB -ContentType "application/json; charset=utf-8" -Body $itemB1Body
+
+    $itemB2Body = @{
+        canonicalProductId = $coffee.canonicalProductId
+        desiredQuantity    = 500
+        desiredUnit        = "g"
+        preferenceMode     = "CHEAPEST"
+    } | ConvertTo-Json
+    $null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists/$($listB.id)/items" -Method Post -Headers $headersB -ContentType "application/json; charset=utf-8" -Body $itemB2Body
+
+    $opt = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists/$($listB.id)/optimize" -Method Get -Headers $headersB
+    Assert-Condition ($null -ne $opt.bestStore) "Otimizador não retornou bestStore"
+    Assert-Condition ($opt.eligibleStores.Count -ge 1) "Otimizador não retornou eligibleStores"
+    Assert-Condition ($opt.bestStore.effectiveCost -gt 0) "effectiveCost do bestStore deve ser > 0"
+    Assert-Condition ($null -ne $opt.bestStore.distanceKm) "distanceKm do bestStore veio nulo"
+    Assert-Condition ($opt.bestStore.coveragePercent -ge 50) "Cobertura do bestStore abaixo de 50%: $($opt.bestStore.coveragePercent)"
+    Write-Host "[OK] Fase 2: Otimização concluída — Melhor: $($opt.bestStore.storeName) (R$ $($opt.bestStore.effectiveCost), $($opt.bestStore.distanceKm) km, $($opt.bestStore.coveragePercent)%)" -ForegroundColor Green
+
     Write-Host ""
-    Write-Host "SUCESSO: Fluxo E2E do MVP validado ponta a ponta!" -ForegroundColor Green
+    Write-Host "SUCESSO: Fluxo E2E da Fase 1 + Fase 2 validado ponta a ponta!" -ForegroundColor Green
 }
 finally {
     if (Test-Path $tmpPng) {
