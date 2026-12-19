@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -35,19 +36,22 @@ public class ReceiptScanService {
     private final StoreItemAliasRepository storeItemAliasRepository;
     private final QrCodeMetadataParser qrCodeMetadataParser;
     private final ReceiptVisionExtractor receiptVisionExtractor;
+    private final TransactionOperations transactionOperations;
 
     public ReceiptScanService(
             ReceiptRepository receiptRepository,
             StoreRepository storeRepository,
             StoreItemAliasRepository storeItemAliasRepository,
             QrCodeMetadataParser qrCodeMetadataParser,
-            ReceiptVisionExtractor receiptVisionExtractor
+            ReceiptVisionExtractor receiptVisionExtractor,
+            TransactionOperations transactionOperations
     ) {
         this.receiptRepository = receiptRepository;
         this.storeRepository = storeRepository;
         this.storeItemAliasRepository = storeItemAliasRepository;
         this.qrCodeMetadataParser = qrCodeMetadataParser;
         this.receiptVisionExtractor = receiptVisionExtractor;
+        this.transactionOperations = transactionOperations;
     }
 
     /**
@@ -81,7 +85,9 @@ public class ReceiptScanService {
             throw ex;
         }
 
-        return savePendingReviewReceipt(userId, explicitStoreId, qrMetadata, sourceType, extracted);
+        return transactionOperations.execute(status ->
+                savePendingReviewReceipt(userId, explicitStoreId, qrMetadata, sourceType, extracted)
+        );
     }
 
     @Transactional(readOnly = true)
@@ -110,8 +116,7 @@ public class ReceiptScanService {
         receiptRepository.save(failed);
     }
 
-    @Transactional
-    protected ReceiptDetailResponse savePendingReviewReceipt(
+    private ReceiptDetailResponse savePendingReviewReceipt(
             UUID userId,
             UUID explicitStoreId,
             QrCodeMetadata qrMetadata,

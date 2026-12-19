@@ -38,6 +38,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 
 @ExtendWith(MockitoExtension.class)
 class ReceiptScanServiceTest {
@@ -64,7 +65,8 @@ class ReceiptScanServiceTest {
                 storeRepository,
                 storeItemAliasRepository,
                 new QrCodeMetadataParser(),
-                visionExtractor
+                visionExtractor,
+                TransactionOperations.withoutTransaction()
         );
         imageFile = new MockMultipartFile("image", "nota.jpg", "image/jpeg", new byte[]{1, 2, 3, 4});
     }
