@@ -9,7 +9,9 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 - `catalog` — Catálogo em 2 níveis (`CanonicalProduct` e `ProductVariant`) com busca fuzzy (`pg_trgm`).
 - `shoppinglist` — Listas de compras com preferência por menor preço ou marca(s).
 - `receipt` — Pipeline híbrido de leitura de notinhas fiscais e aliases por mercado.
-- `pricing` — Observações de preço, adaptadores de fonte (`PriceSourceAdapter`) e motor de otimização.
+- `flyer` — Leitura de encartes/folhetos promocionais (Vision + Stub) e publicação em lote na base comunitária.
+- `pricing` — Observações de preço, adaptadores plugáveis (`PriceSourceAdapter`, `ExternalPriceFeedAdapter`) e motor de otimização (1 mercado e divisão em até 2 mercados).
+- `insights` — Sugestões de reposição por cadência de compras e alertas pessoais de preço-alvo.
 - `shared` — Configurações globais (OpenAPI, CORS), tratamento de erros e healthcheck.
 
 ## Como rodar localmente
@@ -54,6 +56,8 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 - `GET /api/v1/catalog/products/{id}/variants` — Lista variantes de um produto canônico.
 - `POST /api/v1/catalog/products/{id}/variants` — Cria variante com conversão automática para `base_quantity` e validação de EAN.
 - `GET /api/v1/catalog/variants?q=&canonicalProductId=&ean=&limit=20` — Busca fuzzy de variantes.
+- `GET /api/v1/catalog/variants/by-ean/{ean}` — Consulta variante por código EAN com fallback opcional para **Open Food Facts** (`OPEN_FOOD_FACTS_ENABLED=true`).
+- `POST /api/v1/catalog/variants` — Cadastra variante vinculada a `canonicalProductId` (suporta EAN único).
 
 ### Listas de Compras (`shopping-lists`)
 
@@ -83,7 +87,19 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 
 - `GET /api/v1/pricing/products/{canonicalProductId}/offers?includeExpired=false` — Lista ofertas vigentes anônimas (0-7d `HIGH`, 8-21d `MEDIUM`, 22-45d `LOW`; >45d `EXPIRED` ignorado por padrão) ordenadas pelo menor preço normalizado.
 - `POST /api/v1/pricing/observations/manual` — Registra manualmente um preço observado na prateleira/encarte (`PriceSource.MANUAL`) com normalização automática pela unidade base.
-- `GET /api/v1/shopping-lists/{listId}/optimize?lat=&lng=&maxRadiusKm=&costPerKm=&timePenaltyPerMin=` — Rankeia os mercados elegíveis (cobertura >= 50%) pelo menor **Custo Efetivo** (`itens + ida/volta * costPerKm + tempo * timePenaltyPerMin`), com estimativa regional por mediana e breakdown item-a-item.
+- `POST /api/v1/pricing/feeds/import` — Importa em lote preços estruturados de um feed JSON externo (`PriceSource.EXTERNAL_API`).
+- `GET /api/v1/shopping-lists/{listId}/optimize?lat=&lng=&maxRadiusKm=&costPerKm=&timePenaltyPerMin=&minSplitSavings=&secondStopPenalty=` — Rankeia os mercados elegíveis (cobertura >= 50%) pelo menor **Custo Efetivo** e avalia o bloco `bestSplitOption` (divisão em até 2 mercados com rota otimizada e limiar `minSplitSavings`).
+
+### Encartes de Ofertas (`flyers`)
+
+- `POST /api/v1/flyers/scan` (`multipart/form-data`) — Extrai ofertas promocionais de foto de encarte/folheto (Vision/Stub) com sugestão de variante por alias/fuzzy.
+- `POST /api/v1/flyers/{id}/confirm` — Publica promoções revisadas em lote (`PriceSource.FLYER_OCR`, `promo = true`) sem alterar o histórico pessoal de gastos.
+
+### Insights e Alertas (`insights` / `price-alerts`)
+
+- `GET /api/v1/insights/replenishment?limit=10` — Sugere reposição por produto com base na cadência média de compras confirmadas do usuário.
+- `GET /api/v1/price-alerts?onlyTriggered=false` — Lista alertas pessoais de preço-alvo avaliados contra ofertas comunitárias vigentes.
+- `POST /api/v1/price-alerts` / `PATCH /api/v1/price-alerts/{id}` / `DELETE /api/v1/price-alerts/{id}` — CRUD de alertas de preço-alvo.
 
 ## Staging, Docker e Deploy (Render)
 

@@ -222,8 +222,128 @@ try {
     Assert-Condition ($opt.bestStore.coveragePercent -ge 50) "Cobertura do bestStore abaixo de 50%: $($opt.bestStore.coveragePercent)"
     Write-Host "[OK] Fase 2: Otimização concluída — Melhor: $($opt.bestStore.storeName) (R$ $($opt.bestStore.effectiveCost), $($opt.bestStore.distanceKm) km, $($opt.bestStore.coveragePercent)%)" -ForegroundColor Green
 
+    # 13. Fase 3 — Split de até 2 mercados (preços complementares entre $store e $store2)
+    $riceHighBody = @{ storeId = $store.id; productVariantId = $rice.id; price = 55.00; promo = $false } | ConvertTo-Json
+    $coffeeLowBody = @{ storeId = $store.id; productVariantId = $coffee.id; price = 14.00; promo = $true } | ConvertTo-Json
+    $riceLowBody = @{ storeId = $store2.id; productVariantId = $rice.id; price = 20.00; promo = $true } | ConvertTo-Json
+    $coffeeHighBody = @{ storeId = $store2.id; productVariantId = $coffee.id; price = 52.00; promo = $false } | ConvertTo-Json
+    $null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/pricing/observations/manual" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $riceHighBody
+    $null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/pricing/observations/manual" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $coffeeLowBody
+    $null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/pricing/observations/manual" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $riceLowBody
+    $null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/pricing/observations/manual" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $coffeeHighBody
+
+    $optSplit = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists/$($listB.id)/optimize?costPerKm=1.50&minSplitSavings=5.00" -Method Get -Headers $headersB
+    Assert-Condition ($null -ne $optSplit.bestSplitOption) "Otimizador não retornou bestSplitOption"
+    Assert-Condition ($optSplit.bestSplitOption.stops.Count -eq 2) "bestSplitOption deveria ter 2 paradas"
+    Write-Host "[OK] Fase 3: Split 2 mercados validado (economia R$ $($optSplit.bestSplitOption.savingsVsBestSingleStore), recomendada=$($optSplit.bestSplitOption.recommended))" -ForegroundColor Green
+
+    # 14. Fase 3 — Cadastro e lookup por EAN
+    $smokeEan = "7898888" + (Get-Random -Minimum 100000 -Maximum 999999).ToString()
+    $createVarBody = @{
+        canonicalProductId = $rice.canonicalProductId
+        brand              = "Marca Smoke"
+        variantName        = "Arroz Smoke $unique 1kg"
+        packageQuantity    = 1
+        packageUnit        = "kg"
+        ean                = $smokeEan
+    } | ConvertTo-Json
+    $createdVar = Invoke-RestMethod -Uri "$BaseUrl/api/v1/catalog/variants" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $createVarBody
+    $eanLookup = Invoke-RestMethod -Uri "$BaseUrl/api/v1/catalog/variants/by-ean/$smokeEan" -Method Get -Headers $headersB
+    Assert-Condition ($eanLookup.foundLocally -eq $true -and $eanLookup.variant.id -eq $createdVar.id) "Lookup por EAN não encontrou a variante criada"
+    Write-Host "[OK] Fase 3: EAN cadastrado e localizado ($smokeEan)" -ForegroundColor Green
+
+    # 15. Fase 3 — Importação de encarte (Vision stub) + Feed JSON externo (EXTERNAL_API)
+    $flyerScanRaw = & curl.exe -sS -w "`n%{http_code}" `
+        -X POST "$BaseUrl/api/v1/flyers/scan" `
+        -H "Authorization: Bearer $token" `
+        -F "image=@$tmpPng;type=image/png" `
+        -F "storeId=$($store2.id)"
+    $flyerLines = $flyerScanRaw -split "`n"
+    $flyerCode = $flyerLines[-1].Trim()
+    $flyerJson = ($flyerLines[0..($flyerLines.Length - 2)] -join "`n")
+    Assert-Condition ($flyerCode -eq "201") "POST /api/v1/flyers/scan retornou HTTP $flyerCode : $flyerJson"
+    $scannedFlyer = $flyerJson | ConvertFrom-Json
+
+    $confirmFlyerBody = @{
+        storeId = $store2.id
+        items   = @(
+            @{
+                rawDescription   = "Arroz Camil 5kg Encarte"
+                promoPrice       = 22.90
+                productVariantId = $rice.id
+            }
+        )
+    } | ConvertTo-Json -Depth 5
+    $confirmedFlyer = Invoke-RestMethod -Uri "$BaseUrl/api/v1/flyers/$($scannedFlyer.id)/confirm" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $confirmFlyerBody
+    Assert-Condition ($confirmedFlyer.flyer.status -eq "CONFIRMED" -and $confirmedFlyer.priceObservationsCreated -eq 1) "Confirmação de encarte falhou"
+
+    $feedBody = @{
+        feedName = "SMOKE_JSON_FEED"
+        storeId  = $store2.id
+        items    = @(
+            @{
+                ean   = $smokeEan
+                price = 4.99
+                promo = $true
+            }
+        )
+    } | ConvertTo-Json -Depth 5
+    $feedRes = Invoke-RestMethod -Uri "$BaseUrl/api/v1/pricing/feeds/import" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $feedBody
+    Assert-Condition ($feedRes.importedCount -eq 1 -and $feedRes.offers[0].source -eq "EXTERNAL_API") "Importação de feed externo falhou"
+    Write-Host "[OK] Fase 3: Encarte (FLYER_OCR) e Feed Externo (EXTERNAL_API) validados" -ForegroundColor Green
+
+    # 16. Fase 3 — Sugestão de reposição por cadência (2ª notinha 15 dias atrás)
+    $accessKey2 = "352612" + (Get-Random -Minimum 10000000 -Maximum 99999999).ToString() + "65001000000002100000000" + (Get-Random -Minimum 1000000 -Maximum 9999999).ToString()
+    if ($accessKey2.Length -gt 44) { $accessKey2 = $accessKey2.Substring(0, 44) }
+    $scan2Raw = & curl.exe -sS -w "`n%{http_code}" `
+        -X POST "$BaseUrl/api/v1/receipts/scan" `
+        -H "Authorization: Bearer $token" `
+        -F "image=@$tmpPng;type=image/png" `
+        -F "accessKey=$accessKey2" `
+        -F "storeId=$($store.id)"
+    $scan2Lines = $scan2Raw -split "`n"
+    $scan2Code = $scan2Lines[-1].Trim()
+    $scan2Json = ($scan2Lines[0..($scan2Lines.Length - 2)] -join "`n")
+    Assert-Condition ($scan2Code -eq "201") "2º scan de notinha retornou HTTP $scan2Code : $scan2Json"
+    $scanned2 = $scan2Json | ConvertFrom-Json
+
+    $confirm2Body = @{
+        storeId       = $store.id
+        purchasedAt   = (Get-Date).ToUniversalTime().AddDays(-15).ToString("yyyy-MM-ddTHH:mm:ssZ")
+        totalAmount   = 29.90
+        autoCheckList = $false
+        items         = @(
+            @{
+                rawCode          = "001"
+                rawDescription   = "ARR BCO CAMIL T1 5KG"
+                quantity         = 1
+                unit             = "UN"
+                unitPrice        = 29.90
+                discount         = 0
+                totalPrice       = 29.90
+                productVariantId = $rice.id
+            }
+        )
+    } | ConvertTo-Json -Depth 5
+    $null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/receipts/$($scanned2.id)/confirm" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $confirm2Body
+
+    $replenish = Invoke-RestMethod -Uri "$BaseUrl/api/v1/insights/replenishment?limit=10" -Method Get -Headers $headers
+    Assert-Condition ($replenish.Count -ge 1) "Sugestão de reposição não retornou nenhum produto"
+    Write-Host "[OK] Fase 3: Sugestão de reposição validada ($($replenish[0].canonicalProductName), intervalo ~$($replenish[0].averageIntervalDays)d)" -ForegroundColor Green
+
+    # 17. Fase 3 — Alerta de preço-alvo disparado
+    $alertBody = @{
+        canonicalProductId    = $rice.canonicalProductId
+        targetNormalizedPrice = 99.00
+    } | ConvertTo-Json
+    $createdAlert = Invoke-RestMethod -Uri "$BaseUrl/api/v1/price-alerts" -Method Post -Headers $headersB -ContentType "application/json; charset=utf-8" -Body $alertBody
+    Assert-Condition ($createdAlert.triggered -eq $true) "Alerta de preço deveria ter disparado imediatamente"
+    $triggeredAlerts = Invoke-RestMethod -Uri "$BaseUrl/api/v1/price-alerts?onlyTriggered=true" -Method Get -Headers $headersB
+    Assert-Condition ($triggeredAlerts.Count -ge 1) "GET /api/v1/price-alerts?onlyTriggered=true não retornou alerta"
+    Write-Host "[OK] Fase 3: Alerta de preço-alvo disparado ($($triggeredAlerts[0].currentBestStoreName) R$ $($triggeredAlerts[0].currentBestNormalizedPrice))" -ForegroundColor Green
+
     Write-Host ""
-    Write-Host "SUCESSO: Fluxo E2E da Fase 1 + Fase 2 validado ponta a ponta!" -ForegroundColor Green
+    Write-Host "SUCESSO: Fluxo E2E completo (Fase 1 + Fase 2 + Fase 3) validado ponta a ponta!" -ForegroundColor Green
 }
 finally {
     if (Test-Path $tmpPng) {
