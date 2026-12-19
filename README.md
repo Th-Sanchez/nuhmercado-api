@@ -55,6 +55,17 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 - `POST /api/v1/catalog/products/{id}/variants` — Cria variante com conversão automática para `base_quantity` e validação de EAN.
 - `GET /api/v1/catalog/variants?q=&canonicalProductId=&ean=&limit=20` — Busca fuzzy de variantes.
 
+### Listas de Compras (`shopping-lists`)
+
+- `GET /api/v1/shopping-lists?status=ACTIVE|ARCHIVED` — Lista as listas do usuário autenticado.
+- `POST /api/v1/shopping-lists` — Cria uma nova lista de compras.
+- `GET /api/v1/shopping-lists/{listId}` — Detalhes e itens da lista.
+- `PATCH /api/v1/shopping-lists/{listId}` — Atualiza nome ou status da lista.
+- `DELETE /api/v1/shopping-lists/{listId}` — Exclui a lista.
+- `POST /api/v1/shopping-lists/{listId}/items` — Adiciona item com preferência (`CHEAPEST`, `SPECIFIC_BRANDS`, `SPECIFIC_VARIANT`).
+- `PATCH /api/v1/shopping-lists/{listId}/items/{itemId}` — Atualiza quantidade, preferência ou status (`PENDING`/`BOUGHT`).
+- `DELETE /api/v1/shopping-lists/{listId}/items/{itemId}` — Remove item da lista.
+
 ## Testes
 
 ```powershell
