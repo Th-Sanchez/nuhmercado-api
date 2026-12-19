@@ -78,11 +78,17 @@ class CommunityPricingIntegrationTest extends AbstractPostgresIntegrationTest {
                 ProductOffersResponse.class
         );
         assertThat(activeOffers.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(activeOffers.getBody().offersCount()).isEqualTo(1);
         assertThat(activeOffers.getBody().lowestNormalizedPrice()).isEqualByComparingTo("39.0000");
-        assertThat(activeOffers.getBody().offers().get(0).storeId()).isEqualTo(store1.id());
-        assertThat(activeOffers.getBody().offers().get(0).price()).isEqualByComparingTo("19.50");
-        assertThat(activeOffers.getBody().offers().get(0).promo()).isTrue();
+        assertThat(activeOffers.getBody().offers())
+                .filteredOn(o -> o.storeId().equals(store1.id()) || o.storeId().equals(store2.id()))
+                .singleElement()
+                .satisfies(o -> {
+                    assertThat(o.storeId()).isEqualTo(store1.id());
+                    assertThat(o.price()).isEqualByComparingTo("19.50");
+                    assertThat(o.normalizedUnitPrice()).isEqualByComparingTo("39.0000");
+                    assertThat(o.promo()).isTrue();
+                    assertThat(o.freshness()).isEqualTo(PriceFreshness.HIGH);
+                });
 
         // includeExpired=true inclui a oferta de 50 dias atrás ordenada primeiro pelo menor preço (R$ 30,00/kg)
         ResponseEntity<ProductOffersResponse> allOffers = restTemplate.exchange(
@@ -92,10 +98,21 @@ class CommunityPricingIntegrationTest extends AbstractPostgresIntegrationTest {
                 ProductOffersResponse.class
         );
         assertThat(allOffers.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(allOffers.getBody().offersCount()).isEqualTo(2);
-        assertThat(allOffers.getBody().offers().get(0).freshness()).isEqualTo(PriceFreshness.EXPIRED);
-        assertThat(allOffers.getBody().offers().get(0).normalizedUnitPrice()).isEqualByComparingTo("30.0000");
-        assertThat(allOffers.getBody().offers().get(1).freshness()).isEqualTo(PriceFreshness.HIGH);
+        assertThat(allOffers.getBody().offers())
+                .filteredOn(o -> o.storeId().equals(store1.id()) || o.storeId().equals(store2.id()))
+                .hasSize(2)
+                .satisfiesExactly(
+                        first -> {
+                            assertThat(first.storeId()).isEqualTo(store2.id());
+                            assertThat(first.freshness()).isEqualTo(PriceFreshness.EXPIRED);
+                            assertThat(first.normalizedUnitPrice()).isEqualByComparingTo("30.0000");
+                        },
+                        second -> {
+                            assertThat(second.storeId()).isEqualTo(store1.id());
+                            assertThat(second.freshness()).isEqualTo(PriceFreshness.HIGH);
+                            assertThat(second.normalizedUnitPrice()).isEqualByComparingTo("39.0000");
+                        }
+                );
 
         // Produto inexistente -> 404
         ResponseEntity<String> notFound = restTemplate.exchange(

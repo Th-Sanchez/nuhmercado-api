@@ -5,14 +5,12 @@ import com.nuhmercado.api.receipt.domain.Receipt;
 import com.nuhmercado.api.receipt.domain.ReceiptItem;
 import com.nuhmercado.api.receipt.domain.ReceiptSourceType;
 import com.nuhmercado.api.receipt.domain.ReceiptStatus;
-import com.nuhmercado.api.receipt.domain.StoreItemAlias;
 import com.nuhmercado.api.receipt.dto.ReceiptDetailResponse;
 import com.nuhmercado.api.receipt.dto.ReceiptItemResponse;
 import com.nuhmercado.api.receipt.port.ExtractedReceiptData;
 import com.nuhmercado.api.receipt.port.ExtractedReceiptData.ExtractedReceiptItem;
 import com.nuhmercado.api.receipt.port.ReceiptVisionExtractor;
 import com.nuhmercado.api.receipt.repository.ReceiptRepository;
-import com.nuhmercado.api.receipt.repository.StoreItemAliasRepository;
 import com.nuhmercado.api.shared.error.ConflictException;
 import com.nuhmercado.api.shared.error.ReceiptExtractionFailedException;
 import com.nuhmercado.api.shared.error.ResourceNotFoundException;
@@ -33,7 +31,7 @@ public class ReceiptScanService {
 
     private final ReceiptRepository receiptRepository;
     private final StoreRepository storeRepository;
-    private final StoreItemAliasRepository storeItemAliasRepository;
+    private final StoreAliasResolutionService storeAliasResolutionService;
     private final QrCodeMetadataParser qrCodeMetadataParser;
     private final ReceiptVisionExtractor receiptVisionExtractor;
     private final TransactionOperations transactionOperations;
@@ -41,14 +39,14 @@ public class ReceiptScanService {
     public ReceiptScanService(
             ReceiptRepository receiptRepository,
             StoreRepository storeRepository,
-            StoreItemAliasRepository storeItemAliasRepository,
+            StoreAliasResolutionService storeAliasResolutionService,
             QrCodeMetadataParser qrCodeMetadataParser,
             ReceiptVisionExtractor receiptVisionExtractor,
             TransactionOperations transactionOperations
     ) {
         this.receiptRepository = receiptRepository;
         this.storeRepository = storeRepository;
-        this.storeItemAliasRepository = storeItemAliasRepository;
+        this.storeAliasResolutionService = storeAliasResolutionService;
         this.qrCodeMetadataParser = qrCodeMetadataParser;
         this.receiptVisionExtractor = receiptVisionExtractor;
         this.transactionOperations = transactionOperations;
@@ -134,9 +132,9 @@ public class ReceiptScanService {
         List<ReceiptItemResponse> itemResponses = new ArrayList<>();
         int lineNumber = 1;
         for (ExtractedReceiptItem extractedItem : extracted.items()) {
-            Optional<ProductVariant> aliasVariant = store != null
-                    ? resolveAlias(store.getId(), extractedItem.rawCode(), extractedItem.rawDescription())
-                    : Optional.empty();
+            StoreAliasResolutionService.AliasMatchResult aliasMatch = store != null
+                    ? storeAliasResolutionService.resolve(store.getId(), extractedItem.rawCode(), extractedItem.rawDescription())
+                    : StoreAliasResolutionService.AliasMatchResult.none();
 
             ReceiptItem item = new ReceiptItem(
                     lineNumber++,
@@ -147,7 +145,7 @@ public class ReceiptScanService {
                     extractedItem.unitPrice() != null ? extractedItem.unitPrice() : extractedItem.totalPrice(),
                     extractedItem.discount() != null ? extractedItem.discount() : BigDecimal.ZERO,
                     extractedItem.totalPrice(),
-                    aliasVariant.orElse(null)
+                    aliasMatch.variant()
             );
             receipt.addItem(item);
         }
@@ -183,22 +181,6 @@ public class ReceiptScanService {
             }
         }
         return null;
-    }
-
-    private Optional<ProductVariant> resolveAlias(UUID storeId, String rawCode, String rawDescription) {
-        String code = normalizeNullable(rawCode);
-        if (code != null) {
-            Optional<StoreItemAlias> byCode = storeItemAliasRepository.findByStoreIdAndRawCode(storeId, code);
-            if (byCode.isPresent()) {
-                return Optional.of(byCode.get().getProductVariant());
-            }
-        }
-        if (rawDescription != null && !rawDescription.isBlank()) {
-            return storeItemAliasRepository
-                    .findByStoreIdAndRawDescriptionIgnoreCase(storeId, rawDescription.trim())
-                    .map(StoreItemAlias::getProductVariant);
-        }
-        return Optional.empty();
     }
 
     private byte[] readAndValidateImage(MultipartFile image) {

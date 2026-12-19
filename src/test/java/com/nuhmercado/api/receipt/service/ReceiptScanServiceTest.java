@@ -63,7 +63,7 @@ class ReceiptScanServiceTest {
         service = new ReceiptScanService(
                 receiptRepository,
                 storeRepository,
-                storeItemAliasRepository,
+                new StoreAliasResolutionService(storeItemAliasRepository),
                 new QrCodeMetadataParser(),
                 visionExtractor,
                 TransactionOperations.withoutTransaction()
