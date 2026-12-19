@@ -30,7 +30,7 @@ public class ShoppingListOptimizationController {
     }
 
     @GetMapping("/{listId}/optimize")
-    @Operation(summary = "Calcula o ranking de melhor mercado único para uma lista de compras considerando custo efetivo e cobertura")
+    @Operation(summary = "Calcula o ranking de melhor mercado único e o comparativo de divisão em até 2 mercados considerando custo efetivo, rota e cobertura")
     public ResponseEntity<OptimizeListResponse> optimize(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable UUID listId,
@@ -38,7 +38,9 @@ public class ShoppingListOptimizationController {
             @RequestParam(required = false) BigDecimal lng,
             @RequestParam(required = false) BigDecimal maxRadiusKm,
             @RequestParam(required = false) BigDecimal costPerKm,
-            @RequestParam(required = false) BigDecimal timePenaltyPerMin
+            @RequestParam(required = false) BigDecimal timePenaltyPerMin,
+            @RequestParam(required = false) BigDecimal minSplitSavings,
+            @RequestParam(required = false) BigDecimal secondStopPenalty
     ) {
         return ResponseEntity.ok(singleStoreOptimizerService.optimizeSingleStore(
                 authenticatedUser.id(),
@@ -47,7 +49,9 @@ public class ShoppingListOptimizationController {
                 lng,
                 maxRadiusKm,
                 costPerKm,
-                timePenaltyPerMin
+                timePenaltyPerMin,
+                minSplitSavings,
+                secondStopPenalty
         ));
     }
 }

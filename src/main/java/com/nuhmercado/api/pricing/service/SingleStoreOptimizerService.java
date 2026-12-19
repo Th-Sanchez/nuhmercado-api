@@ -3,6 +3,7 @@ package com.nuhmercado.api.pricing.service;
 import com.nuhmercado.api.pricing.domain.PriceObservation;
 import com.nuhmercado.api.pricing.dto.OptimizeListResponse;
 import com.nuhmercado.api.pricing.dto.OptimizedItemBreakdownResponse;
+import com.nuhmercado.api.pricing.dto.SplitOptimizationOptionResponse;
 import com.nuhmercado.api.pricing.dto.StoreOptimizationOptionResponse;
 import com.nuhmercado.api.pricing.repository.PriceObservationRepository;
 import com.nuhmercado.api.shared.error.ResourceNotFoundException;
@@ -29,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SingleStoreOptimizerService {
 
     private static final BigDecimal ZERO_MONEY = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+    private static final BigDecimal DEFAULT_MIN_SPLIT_SAVINGS = new BigDecimal("20.00");
 
     private final ShoppingListRepository shoppingListRepository;
     private final ShoppingListItemRepository shoppingListItemRepository;
@@ -45,6 +48,30 @@ public class SingleStoreOptimizerService {
     private final PriceFreshnessClassifier freshnessClassifier;
     private final RouteDistanceProvider routeDistanceProvider;
     private final BasketPricingService basketPricingService;
+    private final TwoStoreSplitOptimizerService twoStoreSplitOptimizerService;
+
+    @Autowired
+    public SingleStoreOptimizerService(
+            ShoppingListRepository shoppingListRepository,
+            ShoppingListItemRepository shoppingListItemRepository,
+            UserRepository userRepository,
+            StoreRepository storeRepository,
+            PriceObservationRepository priceObservationRepository,
+            PriceFreshnessClassifier freshnessClassifier,
+            RouteDistanceProvider routeDistanceProvider,
+            BasketPricingService basketPricingService,
+            TwoStoreSplitOptimizerService twoStoreSplitOptimizerService
+    ) {
+        this.shoppingListRepository = shoppingListRepository;
+        this.shoppingListItemRepository = shoppingListItemRepository;
+        this.userRepository = userRepository;
+        this.storeRepository = storeRepository;
+        this.priceObservationRepository = priceObservationRepository;
+        this.freshnessClassifier = freshnessClassifier;
+        this.routeDistanceProvider = routeDistanceProvider;
+        this.basketPricingService = basketPricingService;
+        this.twoStoreSplitOptimizerService = twoStoreSplitOptimizerService;
+    }
 
     public SingleStoreOptimizerService(
             ShoppingListRepository shoppingListRepository,
@@ -56,14 +83,17 @@ public class SingleStoreOptimizerService {
             RouteDistanceProvider routeDistanceProvider,
             BasketPricingService basketPricingService
     ) {
-        this.shoppingListRepository = shoppingListRepository;
-        this.shoppingListItemRepository = shoppingListItemRepository;
-        this.userRepository = userRepository;
-        this.storeRepository = storeRepository;
-        this.priceObservationRepository = priceObservationRepository;
-        this.freshnessClassifier = freshnessClassifier;
-        this.routeDistanceProvider = routeDistanceProvider;
-        this.basketPricingService = basketPricingService;
+        this(
+                shoppingListRepository,
+                shoppingListItemRepository,
+                userRepository,
+                storeRepository,
+                priceObservationRepository,
+                freshnessClassifier,
+                routeDistanceProvider,
+                basketPricingService,
+                new TwoStoreSplitOptimizerService(routeDistanceProvider)
+        );
     }
 
     @Transactional(readOnly = true)
@@ -75,6 +105,23 @@ public class SingleStoreOptimizerService {
             BigDecimal maxRadiusKm,
             BigDecimal costPerKm,
             BigDecimal timePenaltyPerMin
+    ) {
+        return optimizeSingleStore(
+                userId, listId, lat, lng, maxRadiusKm, costPerKm, timePenaltyPerMin, null, null
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public OptimizeListResponse optimizeSingleStore(
+            UUID userId,
+            UUID listId,
+            BigDecimal lat,
+            BigDecimal lng,
+            BigDecimal maxRadiusKm,
+            BigDecimal costPerKm,
+            BigDecimal timePenaltyPerMin,
+            BigDecimal minSplitSavings,
+            BigDecimal secondStopPenalty
     ) {
         ShoppingList list = shoppingListRepository.findByIdAndUserId(listId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Lista de compras não encontrada."));
@@ -94,6 +141,10 @@ public class SingleStoreOptimizerService {
         BigDecimal effectiveRadius = maxRadiusKm != null ? maxRadiusKm : user.getMaxRadiusKm();
         BigDecimal effectiveCostPerKm = costPerKm != null ? costPerKm : user.getCostPerKm();
         BigDecimal effectiveTimePenalty = timePenaltyPerMin != null ? timePenaltyPerMin : user.getTimePenaltyPerMin();
+        BigDecimal effectiveMinSplitSavings = minSplitSavings != null
+                ? minSplitSavings
+                : (user.getMinSplitSavings() != null ? user.getMinSplitSavings() : DEFAULT_MIN_SPLIT_SAVINGS);
+        BigDecimal effectiveSecondStopPenalty = secondStopPenalty != null ? secondStopPenalty : ZERO_MONEY;
 
         if (effectiveRadius == null || effectiveRadius.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Raio máximo de busca deve ser maior que zero.");
@@ -103,6 +154,12 @@ public class SingleStoreOptimizerService {
         }
         if (effectiveTimePenalty == null || effectiveTimePenalty.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Penalidade por minuto não pode ser negativa.");
+        }
+        if (effectiveMinSplitSavings.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Economia mínima para dividir compra não pode ser negativa.");
+        }
+        if (effectiveSecondStopPenalty.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Penalidade por segunda parada não pode ser negativa.");
         }
 
         List<ShoppingListItem> pendingItems = shoppingListItemRepository
@@ -122,7 +179,9 @@ public class SingleStoreOptimizerService {
                     null,
                     null,
                     List.of(),
-                    List.of()
+                    List.of(),
+                    effectiveMinSplitSavings,
+                    null
             );
         }
 
@@ -162,7 +221,9 @@ public class SingleStoreOptimizerService {
                     null,
                     null,
                     List.of(),
-                    List.of()
+                    List.of(),
+                    effectiveMinSplitSavings,
+                    null
             );
         }
 
@@ -185,6 +246,7 @@ public class SingleStoreOptimizerService {
 
         List<StoreOptimizationOptionResponse> eligibleStores = new ArrayList<>();
         List<StoreOptimizationOptionResponse> insufficientStores = new ArrayList<>();
+        List<StoreBasketEvaluation> eligibleEvaluations = new ArrayList<>();
 
         for (StoreBasketEvaluation eval : evaluations) {
             Store store = eval.store();
@@ -242,6 +304,7 @@ public class SingleStoreOptimizerService {
 
             if (eval.eligible()) {
                 eligibleStores.add(option);
+                eligibleEvaluations.add(eval);
             } else {
                 insufficientStores.add(option);
             }
@@ -278,6 +341,17 @@ public class SingleStoreOptimizerService {
             savingsVsWorst = worst.subtract(bestStore.effectiveCost()).max(ZERO_MONEY).setScale(2, RoundingMode.HALF_UP);
         }
 
+        SplitOptimizationOptionResponse bestSplitOption = twoStoreSplitOptimizerService.findBestSplit(
+                eligibleEvaluations,
+                bestStore,
+                originLat,
+                originLng,
+                effectiveCostPerKm,
+                effectiveTimePenalty,
+                effectiveSecondStopPenalty,
+                effectiveMinSplitSavings
+        );
+
         return new OptimizeListResponse(
                 list.getId(),
                 list.getName(),
@@ -291,7 +365,9 @@ public class SingleStoreOptimizerService {
                 savingsVsWorst,
                 bestStore,
                 eligibleStores,
-                insufficientStores
+                insufficientStores,
+                effectiveMinSplitSavings,
+                bestSplitOption
         );
     }
 }
