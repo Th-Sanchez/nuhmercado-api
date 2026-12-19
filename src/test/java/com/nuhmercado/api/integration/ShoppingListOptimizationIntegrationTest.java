@@ -150,6 +150,63 @@ class ShoppingListOptimizationIntegrationTest extends AbstractPostgresIntegratio
         assertThat(highTravelRes.getBody().savingsVsWorst()).isGreaterThan(BigDecimal.ZERO);
     }
 
+    @Test
+    void shouldRecommendTwoStoreSplitWhenNetSavingsExceedMinSplitSavingsThreshold() {
+        restTemplate.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
+
+        HttpHeaders headersA = jsonAuthHeaders(registerUser("Split User A"));
+        HttpHeaders headersB = jsonAuthHeaders(registerUser("Split User B"));
+
+        BigDecimal originLat = new BigDecimal("-22.100000");
+        BigDecimal originLng = new BigDecimal("-45.100000");
+        updateLocation(headersB, originLat, originLng, new BigDecimal("5.00"), new BigDecimal("1.50"));
+
+        StoreResponse storeRiceCheap = createStore(headersA, "Split Store Rice", "88444555000144",
+                new BigDecimal("-22.101000"), new BigDecimal("-45.100000"));
+        StoreResponse storeCoffeeCheap = createStore(headersA, "Split Store Coffee", "88555666000155",
+                new BigDecimal("-22.102000"), new BigDecimal("-45.100000"));
+
+        Instant now = Instant.now();
+        // Mercado 1: Arroz R$ 20,00 | Café R$ 55,00 (total R$ 75,00)
+        postPrice(headersA, storeRiceCheap.id(), CAMIL_5KG, "20.00", now);
+        postPrice(headersA, storeRiceCheap.id(), PILAO_500G, "55.00", now);
+        // Mercado 2: Arroz R$ 50,00 | Café R$ 15,00 (total R$ 65,00)
+        postPrice(headersA, storeCoffeeCheap.id(), CAMIL_5KG, "50.00", now);
+        postPrice(headersA, storeCoffeeCheap.id(), PILAO_500G, "15.00", now);
+
+        UUID listId = createList(headersB, "Lista Split");
+        addItem(headersB, listId, RICE_ID, "5", "kg", PreferenceMode.SPECIFIC_BRANDS, List.of("Camil"), null);
+        addItem(headersB, listId, COFFEE_ID, "500", "g", PreferenceMode.SPECIFIC_VARIANT, null, PILAO_500G);
+
+        // Split: Arroz R$ 20 + Café R$ 15 = R$ 35 + pequena rota (~R$ 0,80) -> economia ~R$ 29+
+        ResponseEntity<OptimizeListResponse> recRes = restTemplate.exchange(
+                "/api/v1/shopping-lists/" + listId + "/optimize?costPerKm=1.50&minSplitSavings=10.00",
+                HttpMethod.GET,
+                new HttpEntity<>(headersB),
+                OptimizeListResponse.class
+        );
+        assertThat(recRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        OptimizeListResponse rec = recRes.getBody();
+        assertThat(rec.bestSplitOption()).isNotNull();
+        assertThat(rec.bestSplitOption().recommended()).isTrue();
+        assertThat(rec.bestSplitOption().stops()).hasSize(2);
+        assertThat(rec.bestSplitOption().stops()).allSatisfy(s -> assertThat(s.itemsCount()).isEqualTo(1));
+        assertThat(rec.bestSplitOption().itemsSubtotal()).isEqualByComparingTo("35.00");
+        assertThat(rec.bestSplitOption().totalRouteDistanceKm()).isGreaterThan(BigDecimal.ZERO);
+        assertThat(rec.bestSplitOption().savingsVsBestSingleStore()).isGreaterThanOrEqualTo(new BigDecimal("10.00"));
+
+        // Com minSplitSavings=100.00 -> não recomenda dividir
+        ResponseEntity<OptimizeListResponse> notRecRes = restTemplate.exchange(
+                "/api/v1/shopping-lists/" + listId + "/optimize?costPerKm=1.50&minSplitSavings=100.00",
+                HttpMethod.GET,
+                new HttpEntity<>(headersB),
+                OptimizeListResponse.class
+        );
+        assertThat(notRecRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(notRecRes.getBody().bestSplitOption()).isNotNull();
+        assertThat(notRecRes.getBody().bestSplitOption().recommended()).isFalse();
+    }
+
     private void updateLocation(
             HttpHeaders headers, BigDecimal lat, BigDecimal lng, BigDecimal radius, BigDecimal costPerKm
     ) {
