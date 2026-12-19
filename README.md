@@ -79,6 +79,11 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 
 > **Configuração de IA Vision:** por padrão `VISION_PROVIDER=stub` (modo local determinístico sem chave externa). Para leitura real de fotos, defina `VISION_PROVIDER=gemini` e `GEMINI_API_KEY=<sua-chave>`.
 
+### Preços Comunitários (`pricing`)
+
+- `GET /api/v1/pricing/products/{canonicalProductId}/offers?includeExpired=false` — Lista ofertas vigentes anônimas (0-7d `HIGH`, 8-21d `MEDIUM`, 22-45d `LOW`; >45d `EXPIRED` ignorado por padrão) ordenadas pelo menor preço normalizado.
+- `POST /api/v1/pricing/observations/manual` — Registra manualmente um preço observado na prateleira/encarte (`PriceSource.MANUAL`) com normalização automática pela unidade base.
+
 ## Staging, Docker e Deploy (Render)
 
 ### Simular staging localmente com Docker
