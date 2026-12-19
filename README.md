@@ -41,7 +41,7 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 
 ### Mercados (`stores`)
 
-- `GET /api/v1/stores?q=&city=&activeOnly=true` — Lista ou busca mercados (seed inicial com 8 mercados de São Caetano do Sul).
+- `GET /api/v1/stores?q=&city=&activeOnly=true&lat=&lng=&radiusKm=` — Lista ou busca mercados (seed inicial com 8 mercados de São Caetano do Sul), com ordenação opcional por proximidade (Haversine + fator urbano 1.25x) e tempo estimado.
 - `GET /api/v1/stores/{id}` — Detalhes de um mercado.
 - `POST /api/v1/stores` — Cadastra um novo mercado (CNPJ normalizado e único quando informado).
 - `PATCH /api/v1/stores/{id}` — Atualiza dados de um mercado.

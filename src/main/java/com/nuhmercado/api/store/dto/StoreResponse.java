@@ -16,10 +16,16 @@ public record StoreResponse(
         BigDecimal latitude,
         BigDecimal longitude,
         boolean active,
+        BigDecimal distanceKm,
+        Integer estimatedTravelMinutes,
         Instant createdAt,
         Instant updatedAt
 ) {
     public static StoreResponse from(Store store) {
+        return from(store, null, null);
+    }
+
+    public static StoreResponse from(Store store, BigDecimal distanceKm, Integer estimatedTravelMinutes) {
         return new StoreResponse(
                 store.getId(),
                 store.getName(),
@@ -31,6 +37,8 @@ public record StoreResponse(
                 store.getLatitude(),
                 store.getLongitude(),
                 store.isActive(),
+                distanceKm,
+                estimatedTravelMinutes,
                 store.getCreatedAt(),
                 store.getUpdatedAt()
         );

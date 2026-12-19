@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -35,13 +36,16 @@ public class StoreController {
     }
 
     @GetMapping
-    @Operation(summary = "Lista ou busca mercados por nome, rede ou cidade")
+    @Operation(summary = "Lista ou busca mercados por nome, rede, cidade ou proximidade (lat/lng/radiusKm)")
     public ResponseEntity<List<StoreResponse>> list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String city,
-            @RequestParam(defaultValue = "true") boolean activeOnly
+            @RequestParam(defaultValue = "true") boolean activeOnly,
+            @RequestParam(required = false) BigDecimal lat,
+            @RequestParam(required = false) BigDecimal lng,
+            @RequestParam(required = false) BigDecimal radiusKm
     ) {
-        return ResponseEntity.ok(storeService.listStores(q, city, activeOnly));
+        return ResponseEntity.ok(storeService.listStores(q, city, activeOnly, lat, lng, radiusKm));
     }
 
     @GetMapping("/{id}")

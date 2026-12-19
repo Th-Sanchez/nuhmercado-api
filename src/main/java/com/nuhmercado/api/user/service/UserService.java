@@ -41,6 +41,11 @@ public class UserService {
         if (request.defaultLongitude() != null) {
             user.setDefaultLongitude(request.defaultLongitude());
         }
+        if ((user.getDefaultLatitude() == null) != (user.getDefaultLongitude() == null)) {
+            throw new IllegalArgumentException(
+                    "Informe latitude e longitude juntas para definir sua localização padrão."
+            );
+        }
         if (request.costPerKm() != null) {
             user.setCostPerKm(request.costPerKm());
         }

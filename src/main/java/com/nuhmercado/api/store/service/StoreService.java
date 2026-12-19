@@ -2,11 +2,16 @@ package com.nuhmercado.api.store.service;
 
 import com.nuhmercado.api.shared.error.ConflictException;
 import com.nuhmercado.api.shared.error.ResourceNotFoundException;
+import com.nuhmercado.api.shared.geo.HaversineDistanceProvider;
+import com.nuhmercado.api.shared.geo.RouteDistanceProvider;
+import com.nuhmercado.api.shared.geo.RouteEstimate;
 import com.nuhmercado.api.store.domain.Store;
 import com.nuhmercado.api.store.dto.CreateStoreRequest;
 import com.nuhmercado.api.store.dto.StoreResponse;
 import com.nuhmercado.api.store.dto.UpdateStoreRequest;
 import com.nuhmercado.api.store.repository.StoreRepository;
+import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -17,18 +22,56 @@ import org.springframework.transaction.annotation.Transactional;
 public class StoreService {
 
     private final StoreRepository storeRepository;
+    private final RouteDistanceProvider routeDistanceProvider;
 
-    public StoreService(StoreRepository storeRepository) {
+    public StoreService(StoreRepository storeRepository, RouteDistanceProvider routeDistanceProvider) {
         this.storeRepository = storeRepository;
+        this.routeDistanceProvider = routeDistanceProvider;
     }
 
     @Transactional(readOnly = true)
     public List<StoreResponse> listStores(String query, String city, boolean activeOnly) {
+        return listStores(query, city, activeOnly, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<StoreResponse> listStores(
+            String query,
+            String city,
+            boolean activeOnly,
+            BigDecimal lat,
+            BigDecimal lng,
+            BigDecimal radiusKm
+    ) {
+        if ((lat == null) != (lng == null)) {
+            throw new IllegalArgumentException("Informe latitude e longitude juntas para buscar por proximidade.");
+        }
+        if (radiusKm != null && radiusKm.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Raio de busca deve ser maior que zero.");
+        }
+
         String normalizedQuery = normalizeNullableText(query);
         String normalizedCity = normalizeNullableText(city);
-        return storeRepository.search(normalizedQuery, normalizedCity, activeOnly)
-                .stream()
-                .map(StoreResponse::from)
+        List<Store> stores = storeRepository.search(normalizedQuery, normalizedCity, activeOnly);
+
+        if (lat == null) {
+            return stores.stream()
+                    .map(StoreResponse::from)
+                    .toList();
+        }
+
+        HaversineDistanceProvider.validateCoordinates(lat, lng, "origem");
+        return stores.stream()
+                .filter(store -> store.getLatitude() != null && store.getLongitude() != null)
+                .map(store -> {
+                    RouteEstimate estimate = routeDistanceProvider.estimate(
+                            lat, lng, store.getLatitude(), store.getLongitude()
+                    );
+                    return StoreResponse.from(store, estimate.oneWayKm(), estimate.oneWayMinutes());
+                })
+                .filter(resp -> radiusKm == null || resp.distanceKm().compareTo(radiusKm) <= 0)
+                .sorted(Comparator.comparing(StoreResponse::distanceKm)
+                        .thenComparing(StoreResponse::name, String.CASE_INSENSITIVE_ORDER))
                 .toList();
     }
 

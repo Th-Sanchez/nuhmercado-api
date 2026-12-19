@@ -8,11 +8,13 @@ import static org.mockito.Mockito.when;
 
 import com.nuhmercado.api.shared.error.ConflictException;
 import com.nuhmercado.api.shared.error.ResourceNotFoundException;
+import com.nuhmercado.api.shared.geo.HaversineDistanceProvider;
 import com.nuhmercado.api.store.domain.Store;
 import com.nuhmercado.api.store.dto.CreateStoreRequest;
 import com.nuhmercado.api.store.dto.StoreResponse;
 import com.nuhmercado.api.store.repository.StoreRepository;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,7 +35,7 @@ class StoreServiceTest {
 
     @BeforeEach
     void setUp() {
-        storeService = new StoreService(storeRepository);
+        storeService = new StoreService(storeRepository, new HaversineDistanceProvider());
     }
 
     @Test
@@ -104,5 +106,34 @@ class StoreServiceTest {
 
         assertThatThrownBy(() -> storeService.getById(id))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void shouldSortStoresByProximityAndFilterByRadius() {
+        Store near = new Store("Perto", null, null, "Rua A, 1", "São Caetano do Sul", "SP",
+                new BigDecimal("-23.623000"), new BigDecimal("-46.554000"));
+        Store mid = new Store("Médio", null, null, "Rua B, 2", "São Caetano do Sul", "SP",
+                new BigDecimal("-23.619500"), new BigDecimal("-46.544100"));
+        Store far = new Store("Longe", null, null, "Rua C, 3", "São Paulo", "SP",
+                new BigDecimal("-23.550500"), new BigDecimal("-46.633300"));
+        Store noCoords = new Store("Sem Coordenadas", null, null, "Rua D, 4", "São Caetano do Sul", "SP",
+                null, null);
+
+        when(storeRepository.search(null, null, true)).thenReturn(List.of(far, mid, noCoords, near));
+
+        List<StoreResponse> result = storeService.listStores(
+                null, null, true,
+                new BigDecimal("-23.622900"), new BigDecimal("-46.554800"), new BigDecimal("3.00")
+        );
+
+        assertThat(result).extracting(StoreResponse::name).containsExactly("Perto", "Médio");
+        assertThat(result.get(0).distanceKm()).isLessThan(result.get(1).distanceKm());
+    }
+
+    @Test
+    void shouldRejectPartialCoordinatesWhenListingStores() {
+        assertThatThrownBy(() -> storeService.listStores(
+                null, null, true, new BigDecimal("-23.622900"), null, null
+        )).isInstanceOf(IllegalArgumentException.class);
     }
 }
