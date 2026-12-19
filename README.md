@@ -69,6 +69,10 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 ### Notinhas Fiscais e Baixa Automática (`receipts`)
 
 - `POST /api/v1/receipts/scan` (`multipart/form-data`) — Envia foto da notinha (+ `qrCodeRaw`/`accessKey`/`storeId` opcionais), deduplica por chave fiscal, extrai itens via IA Vision e pré-associa via `store_item_aliases`.
+- `GET /api/v1/receipts?year=&month=&storeId=&page=0&size=20` — Lista histórico paginado de notinhas confirmadas do usuário autenticado (com filtros opcionais de mês/mercado).
+- `GET /api/v1/receipts/summary/monthly?year=&month=` — Resumo mensal de gastos (total, quantidade de compras, ticket médio e distribuição por mercado).
+- `GET /api/v1/receipts/price-variations?limit=20` — Variação percentual de preço normalizado dos produtos comprados pelo usuário em relação à compra anterior.
+- `GET /api/v1/receipts/price-variations/{canonicalProductId}` — Histórico cronológico de preços observados de um produto canônico para o usuário autenticado.
 - `GET /api/v1/receipts/{receiptId}` — Detalhes da notinha do usuário autenticado.
 - `POST /api/v1/receipts/{receiptId}/confirm` — Confirma itens revisados, grava `price_observations`, aprende aliases verificados e dá baixa automática na lista ativa.
 - `POST /api/v1/receipts/{receiptId}/undo-list-check` — Desfaz a baixa automática de itens específicos.
