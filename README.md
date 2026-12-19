@@ -83,6 +83,7 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 
 - `GET /api/v1/pricing/products/{canonicalProductId}/offers?includeExpired=false` — Lista ofertas vigentes anônimas (0-7d `HIGH`, 8-21d `MEDIUM`, 22-45d `LOW`; >45d `EXPIRED` ignorado por padrão) ordenadas pelo menor preço normalizado.
 - `POST /api/v1/pricing/observations/manual` — Registra manualmente um preço observado na prateleira/encarte (`PriceSource.MANUAL`) com normalização automática pela unidade base.
+- `GET /api/v1/shopping-lists/{listId}/optimize?lat=&lng=&maxRadiusKm=&costPerKm=&timePenaltyPerMin=` — Rankeia os mercados elegíveis (cobertura >= 50%) pelo menor **Custo Efetivo** (`itens + ida/volta * costPerKm + tempo * timePenaltyPerMin`), com estimativa regional por mediana e breakdown item-a-item.
 
 ## Staging, Docker e Deploy (Render)
 
