@@ -342,8 +342,35 @@ try {
     Assert-Condition ($triggeredAlerts.Count -ge 1) "GET /api/v1/price-alerts?onlyTriggered=true não retornou alerta"
     Write-Host "[OK] Fase 3: Alerta de preço-alvo disparado ($($triggeredAlerts[0].currentBestStoreName) R$ $($triggeredAlerts[0].currentBestNormalizedPrice))" -ForegroundColor Green
 
+    # 18. Fase 4 — Avaliações de mercados (4 critérios) e filtro minRating no otimizador
+    $badReviewBody = @{
+        cleanlinessRating     = 2
+        infrastructureRating  = 2
+        productQualityRating  = 2
+        serviceCheckoutRating = 2
+        comment               = "Fila longa e corredor apertado"
+    } | ConvertTo-Json
+    $goodReviewBody = @{
+        cleanlinessRating     = 5
+        infrastructureRating  = 5
+        productQualityRating  = 5
+        serviceCheckoutRating = 4
+        comment               = "Excelente limpeza e hortifruti"
+    } | ConvertTo-Json
+    $null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/stores/$($store.id)/reviews/me" -Method Put -Headers $headers -ContentType "application/json; charset=utf-8" -Body $badReviewBody
+    $null = Invoke-RestMethod -Uri "$BaseUrl/api/v1/stores/$($store2.id)/reviews/me" -Method Put -Headers $headersB -ContentType "application/json; charset=utf-8" -Body $goodReviewBody
+
+    $reviewOverview = Invoke-RestMethod -Uri "$BaseUrl/api/v1/stores/$($store2.id)/reviews" -Method Get -Headers $headers
+    Assert-Condition ($reviewOverview.summary.ratingsCount -ge 1 -and $reviewOverview.summary.averageRating -ge 4.0) "Resumo de avaliações de store2 inválido"
+
+    $optFiltered = Invoke-RestMethod -Uri "$BaseUrl/api/v1/shopping-lists/$($listB.id)/optimize?minRating=4.0" -Method Get -Headers $headersB
+    Assert-Condition ($null -ne $optFiltered.bestStore) "Otimizador com minRating=4.0 não retornou bestStore"
+    Assert-Condition ($optFiltered.bestStore.storeId -eq $store2.id) "Otimizador com minRating=4.0 deveria selecionar store2"
+    Assert-Condition ($optFiltered.bestStore.averageRating -ge 4.0) "bestStore retornou nota abaixo do filtro minRating=4.0"
+    Write-Host "[OK] Fase 4: Avaliações e filtro minRating=4.0 validados ($($optFiltered.bestStore.storeName) ★ $($optFiltered.bestStore.averageRating))" -ForegroundColor Green
+
     Write-Host ""
-    Write-Host "SUCESSO: Fluxo E2E completo (Fase 1 + Fase 2 + Fase 3) validado ponta a ponta!" -ForegroundColor Green
+    Write-Host "SUCESSO: Fluxo E2E completo (Fase 1 + Fase 2 + Fase 3 + Avaliações) validado ponta a ponta!" -ForegroundColor Green
 }
 finally {
     if (Test-Path $tmpPng) {

@@ -47,6 +47,9 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 - `GET /api/v1/stores/{id}` — Detalhes de um mercado.
 - `POST /api/v1/stores` — Cadastra um novo mercado (CNPJ normalizado e único quando informado).
 - `PATCH /api/v1/stores/{id}` — Atualiza dados de um mercado.
+- `GET /api/v1/stores/{storeId}/reviews` — Resumo das médias (limpeza, infraestrutura, qualidade dos produtos, atendimento/caixa) e comentários recentes.
+- `PUT /api/v1/stores/{storeId}/reviews/me` — Cria ou atualiza a avaliação do usuário autenticado (1 a 5 em cada critério + comentário opcional).
+- `DELETE /api/v1/stores/{storeId}/reviews/me` — Remove a avaliação do usuário autenticado para o mercado.
 
 ### Catálogo em 2 Níveis (`catalog`)
 
@@ -88,7 +91,7 @@ Backend do **NuhMercado** estruturado como monólito modular em **Java 21 + Spri
 - `GET /api/v1/pricing/products/{canonicalProductId}/offers?includeExpired=false` — Lista ofertas vigentes anônimas (0-7d `HIGH`, 8-21d `MEDIUM`, 22-45d `LOW`; >45d `EXPIRED` ignorado por padrão) ordenadas pelo menor preço normalizado.
 - `POST /api/v1/pricing/observations/manual` — Registra manualmente um preço observado na prateleira/encarte (`PriceSource.MANUAL`) com normalização automática pela unidade base.
 - `POST /api/v1/pricing/feeds/import` — Importa em lote preços estruturados de um feed JSON externo (`PriceSource.EXTERNAL_API`).
-- `GET /api/v1/shopping-lists/{listId}/optimize?lat=&lng=&maxRadiusKm=&costPerKm=&timePenaltyPerMin=&minSplitSavings=&secondStopPenalty=` — Rankeia os mercados elegíveis (cobertura >= 50%) pelo menor **Custo Efetivo** e avalia o bloco `bestSplitOption` (divisão em até 2 mercados com rota otimizada e limiar `minSplitSavings`).
+- `GET /api/v1/shopping-lists/{listId}/optimize?lat=&lng=&maxRadiusKm=&costPerKm=&timePenaltyPerMin=&minSplitSavings=&secondStopPenalty=&minRating=` — Rankeia os mercados elegíveis (cobertura >= 50%) pelo menor **Custo Efetivo**, filtra opcionalmente por `minRating` (1.0 a 5.0) e avalia o bloco `bestSplitOption` (divisão em até 2 mercados com rota otimizada e limiar `minSplitSavings`).
 
 ### Encartes de Ofertas (`flyers`)
 
