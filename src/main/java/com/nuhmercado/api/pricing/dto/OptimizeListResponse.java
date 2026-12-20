@@ -19,6 +19,7 @@ public record OptimizeListResponse(
         List<StoreOptimizationOptionResponse> eligibleStores,
         List<StoreOptimizationOptionResponse> insufficientCoverageStores,
         BigDecimal minSplitSavings,
+        BigDecimal minRating,
         SplitOptimizationOptionResponse bestSplitOption
 ) {
 }

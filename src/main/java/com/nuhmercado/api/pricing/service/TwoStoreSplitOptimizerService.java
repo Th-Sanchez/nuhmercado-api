@@ -8,11 +8,14 @@ import com.nuhmercado.api.pricing.dto.StoreOptimizationOptionResponse;
 import com.nuhmercado.api.shared.geo.RouteDistanceProvider;
 import com.nuhmercado.api.shared.geo.RouteEstimate;
 import com.nuhmercado.api.store.domain.Store;
+import com.nuhmercado.api.store.dto.StoreRatingSummaryResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -36,6 +39,30 @@ public class TwoStoreSplitOptimizerService {
             BigDecimal timePenaltyPerMin,
             BigDecimal secondStopPenalty,
             BigDecimal minSplitSavings
+    ) {
+        return findBestSplit(
+                eligibleEvaluations,
+                bestSingleStore,
+                originLat,
+                originLng,
+                costPerKm,
+                timePenaltyPerMin,
+                secondStopPenalty,
+                minSplitSavings,
+                Map.of()
+        );
+    }
+
+    public SplitOptimizationOptionResponse findBestSplit(
+            List<StoreBasketEvaluation> eligibleEvaluations,
+            StoreOptimizationOptionResponse bestSingleStore,
+            BigDecimal originLat,
+            BigDecimal originLng,
+            BigDecimal costPerKm,
+            BigDecimal timePenaltyPerMin,
+            BigDecimal secondStopPenalty,
+            BigDecimal minSplitSavings,
+            Map<UUID, StoreRatingSummaryResponse> ratingSummaries
     ) {
         if (eligibleEvaluations == null
                 || eligibleEvaluations.size() < 2
@@ -133,14 +160,15 @@ public class TwoStoreSplitOptimizerService {
                         .multiply(HUNDRED)
                         .divide(BigDecimal.valueOf(totalPending), 1, RoundingMode.HALF_UP);
 
+                Map<UUID, StoreRatingSummaryResponse> safeRatings = ratingSummaries != null ? ratingSummaries : Map.of();
                 List<SplitStoreStopResponse> stops = routeChoice.aFirst()
                         ? List.of(
-                                toStopResponse(1, evalA.store(), itemsA, totalsA),
-                                toStopResponse(2, evalB.store(), itemsB, totalsB)
+                                toStopResponse(1, evalA.store(), itemsA, totalsA, safeRatings.get(evalA.store().getId())),
+                                toStopResponse(2, evalB.store(), itemsB, totalsB, safeRatings.get(evalB.store().getId()))
                         )
                         : List.of(
-                                toStopResponse(1, evalB.store(), itemsB, totalsB),
-                                toStopResponse(2, evalA.store(), itemsA, totalsA)
+                                toStopResponse(1, evalB.store(), itemsB, totalsB, safeRatings.get(evalB.store().getId())),
+                                toStopResponse(2, evalA.store(), itemsA, totalsA, safeRatings.get(evalA.store().getId()))
                         );
 
                 SplitOptimizationOptionResponse candidate = new SplitOptimizationOptionResponse(
@@ -282,7 +310,8 @@ public class TwoStoreSplitOptimizerService {
             int stopOrder,
             Store store,
             List<BasketItemEvaluation> items,
-            StopTotals totals
+            StopTotals totals,
+            StoreRatingSummaryResponse rating
     ) {
         List<OptimizedItemBreakdownResponse> breakdown = items.stream()
                 .map(OptimizedItemBreakdownResponse::from)
@@ -299,6 +328,8 @@ public class TwoStoreSplitOptimizerService {
                 totals.estimated(),
                 totals.unavailable(),
                 totals.subtotal(),
+                rating != null ? rating.averageRating() : null,
+                rating != null ? rating.ratingsCount() : 0L,
                 breakdown
         );
     }

@@ -24,6 +24,8 @@ public record StoreOptimizationOptionResponse(
         int unavailableItemsCount,
         BigDecimal coveragePercent,
         boolean eligible,
+        BigDecimal averageRating,
+        long ratingsCount,
         List<OptimizedItemBreakdownResponse> items
 ) {
 }

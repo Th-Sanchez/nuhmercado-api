@@ -287,6 +287,8 @@ class TwoStoreSplitOptimizerServiceTest {
                 0,
                 new BigDecimal("100.0"),
                 true,
+                null,
+                0L,
                 List.of()
         );
     }

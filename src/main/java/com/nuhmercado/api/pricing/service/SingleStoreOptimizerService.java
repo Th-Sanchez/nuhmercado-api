@@ -16,7 +16,9 @@ import com.nuhmercado.api.shoppinglist.domain.ShoppingListItemStatus;
 import com.nuhmercado.api.shoppinglist.repository.ShoppingListItemRepository;
 import com.nuhmercado.api.shoppinglist.repository.ShoppingListRepository;
 import com.nuhmercado.api.store.domain.Store;
+import com.nuhmercado.api.store.dto.StoreRatingSummaryResponse;
 import com.nuhmercado.api.store.repository.StoreRepository;
+import com.nuhmercado.api.store.service.StoreReviewService;
 import com.nuhmercado.api.user.domain.User;
 import com.nuhmercado.api.user.repository.UserRepository;
 import java.math.BigDecimal;
@@ -39,6 +41,8 @@ public class SingleStoreOptimizerService {
 
     private static final BigDecimal ZERO_MONEY = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     private static final BigDecimal DEFAULT_MIN_SPLIT_SAVINGS = new BigDecimal("20.00");
+    private static final BigDecimal MIN_ALLOWED_RATING = BigDecimal.ONE;
+    private static final BigDecimal MAX_ALLOWED_RATING = BigDecimal.valueOf(5);
 
     private final ShoppingListRepository shoppingListRepository;
     private final ShoppingListItemRepository shoppingListItemRepository;
@@ -49,6 +53,7 @@ public class SingleStoreOptimizerService {
     private final RouteDistanceProvider routeDistanceProvider;
     private final BasketPricingService basketPricingService;
     private final TwoStoreSplitOptimizerService twoStoreSplitOptimizerService;
+    private final StoreReviewService storeReviewService;
 
     @Autowired
     public SingleStoreOptimizerService(
@@ -60,7 +65,8 @@ public class SingleStoreOptimizerService {
             PriceFreshnessClassifier freshnessClassifier,
             RouteDistanceProvider routeDistanceProvider,
             BasketPricingService basketPricingService,
-            TwoStoreSplitOptimizerService twoStoreSplitOptimizerService
+            TwoStoreSplitOptimizerService twoStoreSplitOptimizerService,
+            StoreReviewService storeReviewService
     ) {
         this.shoppingListRepository = shoppingListRepository;
         this.shoppingListItemRepository = shoppingListItemRepository;
@@ -71,6 +77,7 @@ public class SingleStoreOptimizerService {
         this.routeDistanceProvider = routeDistanceProvider;
         this.basketPricingService = basketPricingService;
         this.twoStoreSplitOptimizerService = twoStoreSplitOptimizerService;
+        this.storeReviewService = storeReviewService;
     }
 
     public SingleStoreOptimizerService(
@@ -92,7 +99,8 @@ public class SingleStoreOptimizerService {
                 freshnessClassifier,
                 routeDistanceProvider,
                 basketPricingService,
-                new TwoStoreSplitOptimizerService(routeDistanceProvider)
+                new TwoStoreSplitOptimizerService(routeDistanceProvider),
+                null
         );
     }
 
@@ -107,7 +115,7 @@ public class SingleStoreOptimizerService {
             BigDecimal timePenaltyPerMin
     ) {
         return optimizeSingleStore(
-                userId, listId, lat, lng, maxRadiusKm, costPerKm, timePenaltyPerMin, null, null
+                userId, listId, lat, lng, maxRadiusKm, costPerKm, timePenaltyPerMin, null, null, null
         );
     }
 
@@ -122,6 +130,24 @@ public class SingleStoreOptimizerService {
             BigDecimal timePenaltyPerMin,
             BigDecimal minSplitSavings,
             BigDecimal secondStopPenalty
+    ) {
+        return optimizeSingleStore(
+                userId, listId, lat, lng, maxRadiusKm, costPerKm, timePenaltyPerMin, minSplitSavings, secondStopPenalty, null
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public OptimizeListResponse optimizeSingleStore(
+            UUID userId,
+            UUID listId,
+            BigDecimal lat,
+            BigDecimal lng,
+            BigDecimal maxRadiusKm,
+            BigDecimal costPerKm,
+            BigDecimal timePenaltyPerMin,
+            BigDecimal minSplitSavings,
+            BigDecimal secondStopPenalty,
+            BigDecimal minRating
     ) {
         ShoppingList list = shoppingListRepository.findByIdAndUserId(listId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Lista de compras não encontrada."));
@@ -161,6 +187,9 @@ public class SingleStoreOptimizerService {
         if (effectiveSecondStopPenalty.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Penalidade por segunda parada não pode ser negativa.");
         }
+        if (minRating != null && (minRating.compareTo(MIN_ALLOWED_RATING) < 0 || minRating.compareTo(MAX_ALLOWED_RATING) > 0)) {
+            throw new IllegalArgumentException("Nota mínima deve estar entre 1.0 e 5.0.");
+        }
 
         List<ShoppingListItem> pendingItems = shoppingListItemRepository
                 .findAllWithDetailsByShoppingListIdAndStatus(listId, ShoppingListItemStatus.PENDING);
@@ -181,16 +210,26 @@ public class SingleStoreOptimizerService {
                     List.of(),
                     List.of(),
                     effectiveMinSplitSavings,
+                    minRating,
                     null
             );
         }
 
         List<Store> activeStores = storeRepository.search(null, null, true);
+        Map<UUID, StoreRatingSummaryResponse> ratingSummaries = storeReviewService != null
+                ? storeReviewService.getRatingSummariesByStoreIds(activeStores.stream().map(Store::getId).toList())
+                : Map.of();
         boolean hasOrigin = originLat != null && originLng != null;
         Map<UUID, RouteEstimate> routeByStoreId = new HashMap<>();
         List<Store> candidateStores = new ArrayList<>();
 
         for (Store store : activeStores) {
+            if (minRating != null) {
+                StoreRatingSummaryResponse rating = ratingSummaries.get(store.getId());
+                if (rating == null || rating.averageRating() == null || rating.averageRating().compareTo(minRating) < 0) {
+                    continue;
+                }
+            }
             if (hasOrigin) {
                 if (store.getLatitude() == null || store.getLongitude() == null) {
                     continue;
@@ -223,6 +262,7 @@ public class SingleStoreOptimizerService {
                     List.of(),
                     List.of(),
                     effectiveMinSplitSavings,
+                    minRating,
                     null
             );
         }
@@ -279,6 +319,7 @@ public class SingleStoreOptimizerService {
                     .map(OptimizedItemBreakdownResponse::from)
                     .toList();
 
+            StoreRatingSummaryResponse rating = ratingSummaries.get(store.getId());
             StoreOptimizationOptionResponse option = new StoreOptimizationOptionResponse(
                     store.getId(),
                     store.getName(),
@@ -299,6 +340,8 @@ public class SingleStoreOptimizerService {
                     eval.unavailableItemsCount(),
                     eval.coveragePercent(),
                     eval.eligible(),
+                    rating != null ? rating.averageRating() : null,
+                    rating != null ? rating.ratingsCount() : 0L,
                     breakdown
             );
 
@@ -349,7 +392,8 @@ public class SingleStoreOptimizerService {
                 effectiveCostPerKm,
                 effectiveTimePenalty,
                 effectiveSecondStopPenalty,
-                effectiveMinSplitSavings
+                effectiveMinSplitSavings,
+                ratingSummaries
         );
 
         return new OptimizeListResponse(
@@ -367,6 +411,7 @@ public class SingleStoreOptimizerService {
                 eligibleStores,
                 insufficientStores,
                 effectiveMinSplitSavings,
+                minRating,
                 bestSplitOption
         );
     }

@@ -16,6 +16,8 @@ public record SplitStoreStopResponse(
         int estimatedItemsCount,
         int unavailableItemsCount,
         BigDecimal itemsSubtotal,
+        BigDecimal averageRating,
+        long ratingsCount,
         List<OptimizedItemBreakdownResponse> items
 ) {
 }

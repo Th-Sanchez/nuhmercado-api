@@ -7,6 +7,7 @@ import com.nuhmercado.api.shared.geo.RouteDistanceProvider;
 import com.nuhmercado.api.shared.geo.RouteEstimate;
 import com.nuhmercado.api.store.domain.Store;
 import com.nuhmercado.api.store.dto.CreateStoreRequest;
+import com.nuhmercado.api.store.dto.StoreRatingSummaryResponse;
 import com.nuhmercado.api.store.dto.StoreResponse;
 import com.nuhmercado.api.store.dto.UpdateStoreRequest;
 import com.nuhmercado.api.store.repository.StoreRepository;
@@ -14,7 +15,10 @@ import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,10 +27,21 @@ public class StoreService {
 
     private final StoreRepository storeRepository;
     private final RouteDistanceProvider routeDistanceProvider;
+    private final StoreReviewService storeReviewService;
 
-    public StoreService(StoreRepository storeRepository, RouteDistanceProvider routeDistanceProvider) {
+    @Autowired
+    public StoreService(
+            StoreRepository storeRepository,
+            RouteDistanceProvider routeDistanceProvider,
+            StoreReviewService storeReviewService
+    ) {
         this.storeRepository = storeRepository;
         this.routeDistanceProvider = routeDistanceProvider;
+        this.storeReviewService = storeReviewService;
+    }
+
+    public StoreService(StoreRepository storeRepository, RouteDistanceProvider routeDistanceProvider) {
+        this(storeRepository, routeDistanceProvider, null);
     }
 
     @Transactional(readOnly = true)
@@ -53,10 +68,26 @@ public class StoreService {
         String normalizedQuery = normalizeNullableText(query);
         String normalizedCity = normalizeNullableText(city);
         List<Store> stores = storeRepository.search(normalizedQuery, normalizedCity, activeOnly);
+        List<UUID> storeIds = stores.stream()
+                .map(Store::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<UUID, StoreRatingSummaryResponse> ratingMap = storeReviewService != null && !storeIds.isEmpty()
+                ? storeReviewService.getRatingSummariesByStoreIds(storeIds)
+                : Map.of();
 
         if (lat == null) {
             return stores.stream()
-                    .map(StoreResponse::from)
+                    .map(store -> {
+                        StoreRatingSummaryResponse rating = store.getId() != null ? ratingMap.get(store.getId()) : null;
+                        return StoreResponse.from(
+                                store,
+                                null,
+                                null,
+                                rating != null ? rating.averageRating() : null,
+                                rating != null ? rating.ratingsCount() : 0L
+                        );
+                    })
                     .toList();
         }
 
@@ -67,7 +98,14 @@ public class StoreService {
                     RouteEstimate estimate = routeDistanceProvider.estimate(
                             lat, lng, store.getLatitude(), store.getLongitude()
                     );
-                    return StoreResponse.from(store, estimate.oneWayKm(), estimate.oneWayMinutes());
+                    StoreRatingSummaryResponse rating = store.getId() != null ? ratingMap.get(store.getId()) : null;
+                    return StoreResponse.from(
+                            store,
+                            estimate.oneWayKm(),
+                            estimate.oneWayMinutes(),
+                            rating != null ? rating.averageRating() : null,
+                            rating != null ? rating.ratingsCount() : 0L
+                    );
                 })
                 .filter(resp -> radiusKm == null || resp.distanceKm().compareTo(radiusKm) <= 0)
                 .sorted(Comparator.comparing(StoreResponse::distanceKm)
@@ -77,7 +115,17 @@ public class StoreService {
 
     @Transactional(readOnly = true)
     public StoreResponse getById(UUID id) {
-        return StoreResponse.from(findStoreOrThrow(id));
+        Store store = findStoreOrThrow(id);
+        StoreRatingSummaryResponse rating = storeReviewService != null
+                ? storeReviewService.getRatingSummariesByStoreIds(List.of(store.getId())).get(store.getId())
+                : null;
+        return StoreResponse.from(
+                store,
+                null,
+                null,
+                rating != null ? rating.averageRating() : null,
+                rating != null ? rating.ratingsCount() : 0L
+        );
     }
 
     @Transactional

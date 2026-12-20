@@ -18,14 +18,26 @@ public record StoreResponse(
         boolean active,
         BigDecimal distanceKm,
         Integer estimatedTravelMinutes,
+        BigDecimal averageRating,
+        long ratingsCount,
         Instant createdAt,
         Instant updatedAt
 ) {
     public static StoreResponse from(Store store) {
-        return from(store, null, null);
+        return from(store, null, null, null, 0L);
     }
 
     public static StoreResponse from(Store store, BigDecimal distanceKm, Integer estimatedTravelMinutes) {
+        return from(store, distanceKm, estimatedTravelMinutes, null, 0L);
+    }
+
+    public static StoreResponse from(
+            Store store,
+            BigDecimal distanceKm,
+            Integer estimatedTravelMinutes,
+            BigDecimal averageRating,
+            long ratingsCount
+    ) {
         return new StoreResponse(
                 store.getId(),
                 store.getName(),
@@ -39,6 +51,8 @@ public record StoreResponse(
                 store.isActive(),
                 distanceKm,
                 estimatedTravelMinutes,
+                averageRating,
+                ratingsCount,
                 store.getCreatedAt(),
                 store.getUpdatedAt()
         );
